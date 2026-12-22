@@ -1,6 +1,7 @@
 // Extension entry point.
 import * as vscode from 'vscode';
 import { ChatViewProvider } from './panel/ChatViewProvider';
+import { SettingsPanel } from './panel/SettingsPanel';
 import { enableUsageTracking, disableUsageTracking, isEnabled } from './cli/StatuslineInstaller';
 import {
   enableUtf8Fix,
@@ -20,6 +21,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   context.subscriptions.push(statusBar);
+
+  // Settings entry in the status bar, in the same family style as the Tootega MCP
+  // extensions (SSH/MDB): a gear item that opens the dedicated settings screen.
+  const settingsBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 91);
+  settingsBar.text = '$(gear) Cockpit';
+  settingsBar.tooltip = vscode.l10n.t('Tootega Cockpit settings');
+  settingsBar.command = 'tootega.settings';
+  settingsBar.show();
+  context.subscriptions.push(settingsBar);
 
   const provider = new ChatViewProvider(
     context.extensionUri,
@@ -68,12 +78,9 @@ export function activate(context: vscode.ExtensionContext): void {
       provider.openSessions();
     }),
     vscode.commands.registerCommand('tootega.settings', () => {
-      // The id comes from the manifest (publisher.name): hardcoding it breaks the
-      // filter whenever the extension is republished under another publisher.
-      void vscode.commands.executeCommand(
-        'workbench.action.openSettings',
-        `@ext:${context.extension.id}`,
-      );
+      // Dedicated Cockpit settings screen (a styled webview, like the SSH/MDB MCP config
+      // tabs) instead of VS Code's raw settings grid filtered by @ext:.
+      SettingsPanel.show(context.extensionUri);
     }),
     vscode.commands.registerCommand('tootega.openInEditor', () => {
       provider.openInEditor();

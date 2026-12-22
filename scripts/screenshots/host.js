@@ -11,7 +11,7 @@
   const tpost = (msg) => post({ ...msg, tab: TAB });
 
   const config = {
-    engine: 'claude', engines: ['claude'],
+    engine: 'claude', engines: ['claude', 'codex'],
     model: 'claude-opus-5-5', effort: 'high',
     models: ['default', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1'],
     modelGroups: [{ label: 'versions', items: ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] }],
@@ -25,7 +25,7 @@
     defaultModel: 'claude-opus-5-5', defaultEffort: 'high',
     permissionMode: 'default',
     permissionModes: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'],
-    allowAgents: true, showThinking: false, spellCheck: false, expandToolCards: false,
+    showThinking: false, spellCheck: false, expandToolCards: false,
     pendingRestart: false, userName: 'Hermes', voiceCorrect: false, verbosity: 'verbose',
   };
 

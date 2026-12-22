@@ -16,11 +16,14 @@ export function normalizeLocale(raw: string | undefined): LocaleId {
   return raw.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en';
 }
 
-export function createTranslator(localeRaw: string | undefined) {
+/** `engine` 'codex': texts that name the agent come from their `<key>.codex` variant. */
+export function createTranslator(localeRaw: string | undefined, engine?: string) {
   const locale = normalizeLocale(localeRaw);
   const table = catalogs[locale];
   return function t(key: keyof Strings, ...args: (string | number)[]): string {
-    let s: string = table[key] ?? en[key] ?? String(key);
+    const variant = `${key}.codex` as keyof Strings;
+    let s: string =
+      (engine === 'codex' ? (table[variant] ?? en[variant]) : undefined) ?? table[key] ?? en[key] ?? String(key);
     args.forEach((a, i) => {
       s = s.replace(new RegExp(`\\{${i}\\}`, 'g'), String(a));
     });

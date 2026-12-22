@@ -58,6 +58,8 @@ interface Price {
 // rather than 0.1x input. Haiku 5.5 (2.1.293) is the first row with a long-prompt tier.
 // Fable/Mythos 5.2 (2.1.321) is cheaper than 5.1: $8/$40, cache read $0.20.
 const PRICES: { match: RegExp; price: Price }[] = [
+  // Codex reports no price and this table is Claude's: a GPT id must not fall into DEFAULT_PRICE.
+  { match: /^(?:gpt|codex)/i, price: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } },
   { match: /opus-5-5/i, price: { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 } },
   { match: /sonnet-5-5/i, price: { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 } },
   {

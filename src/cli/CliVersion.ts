@@ -1,15 +1,17 @@
-// Queries the latest Claude Code version on the npm registry and compares it with
+// Queries the latest published version of an engine CLI on the npm registry and compares it with
 // the installed one. Best-effort: network failure → undefined (the UI treats it as up to date).
 import * as https from 'node:https';
 
-const PKG = '@anthropic-ai/claude-code';
+export const CLAUDE_PKG = '@anthropic-ai/claude-code';
+export const CODEX_PKG = '@openai/codex';
 const TTL_MS = 6 * 60 * 60 * 1000; // 6h
-let cache: { latest?: string; at: number } | undefined;
+const cache = new Map<string, { latest?: string; at: number }>();
 
-export function getLatestCliVersion(): Promise<string | undefined> {
-  if (cache && Date.now() - cache.at < TTL_MS) return Promise.resolve(cache.latest);
+export function getLatestCliVersion(pkg: string): Promise<string | undefined> {
+  const hit = cache.get(pkg);
+  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.latest);
   return new Promise((resolve) => {
-    const url = `https://registry.npmjs.org/${PKG}/latest`;
+    const url = `https://registry.npmjs.org/${pkg}/latest`;
     const req = https.get(url, { timeout: 5000 }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
@@ -26,7 +28,7 @@ export function getLatestCliVersion(): Promise<string | undefined> {
         } catch {
           latest = undefined;
         }
-        cache = { latest, at: Date.now() };
+        cache.set(pkg, { latest, at: Date.now() });
         resolve(latest);
       });
     });

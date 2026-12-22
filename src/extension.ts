@@ -183,15 +183,20 @@ export function activate(context: vscode.ExtensionContext): void {
       // has to go, or the next turn would still be answered by the old one.
       if (
         e.affectsConfiguration('tootega.tootegaEnabled') ||
-        e.affectsConfiguration('tootega.engine') ||
         e.affectsConfiguration('tootega.claudePath') ||
+        e.affectsConfiguration('tootega.codexPath') ||
         e.affectsConfiguration('tootega.tootegaPath') ||
         e.affectsConfiguration('tootega.tootegaServer')
       ) {
         provider.applyEngineChange();
       }
       if (e.affectsConfiguration('tootega.internalModel')) provider.applyInternalModel();
-      if (e.affectsConfiguration('tootega.enableTodoTools')) provider.applyTodoToolsChange();
+      if (
+        e.affectsConfiguration('tootega.enableTodoTools') ||
+        e.affectsConfiguration('tootega.allowAgents')
+      ) {
+        provider.applySpawnSettingChange();
+      }
       if (e.affectsConfiguration('tootega.debugLog')) {
         setDebugLogging(vscode.workspace.getConfiguration('tootega').get<boolean>('debugLog', false));
       }
@@ -200,7 +205,8 @@ export function activate(context: vscode.ExtensionContext): void {
         e.affectsConfiguration('tootega.model') ||
         e.affectsConfiguration('tootega.effort') ||
         e.affectsConfiguration('tootega.permissionMode') ||
-        e.affectsConfiguration('tootega.allowAgents')
+        e.affectsConfiguration('tootega.codexModel') ||
+        e.affectsConfiguration('tootega.codexEffort')
       ) {
         provider.applyDefaultsFromSettings();
       }

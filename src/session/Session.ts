@@ -21,6 +21,7 @@ import { parseMcpErrors } from '../cli/McpInventory';
 import type { HostToWebview, LimitWindow, SkillOverride } from '../../shared/protocol';
 import { randomBytes } from 'crypto';
 import { ContextGuard, type GuardConfig } from './ContextGuard';
+import { BgOutputTail, parseBgLaunch, type BgOutputSink } from './BgOutputTail';
 
 export interface SessionHooks {
   emit: (msg: HostToWebview) => void;
@@ -47,6 +48,8 @@ export interface SessionHooks {
   // Default engine of the window, when the tab has no override.
   engine?: () => EngineId;
   engineServer?: () => string | undefined;
+  // Codex tabs: the bundled bridge that is spawned, and where it keeps the conversations.
+  codexBridge?: () => { bridgePath: string; transcriptDir: string };
   // Defaults coming from the settings (what 'default' resolves to when there is no override).
   settings: () => {
     model: string;
@@ -54,6 +57,9 @@ export interface SessionHooks {
     permission: string;
     allowAgents: boolean;
     enableTodoTools?: boolean;
+    /** Defaults of the Codex tabs: a Claude model or effort means nothing there. */
+    codexModel?: string;
+    codexEffort?: string;
   };
   // Language (short code: pt, en…) for the agent's questions (AskUserQuestion).
   askLanguage: () => string;
@@ -65,6 +71,8 @@ export interface SessionHooks {
   quietPrompt: () => string | undefined;
   // Context guard settings (save + /compact past the threshold). Absent = guard off.
   contextGuard?: () => GuardConfig;
+  // Live output of background commands (run_in_background). Absent = not shown anywhere.
+  bgOutput?: BgOutputSink;
 }
 
 export class Session {
@@ -105,19 +113,26 @@ export class Session {
   // tool_use id → tool name, to name the task when `task_started` arrives
   // (the event brings the tool_use id, not the name). It only keeps what can still become a task.
   private toolNames = new Map<string, string>();
+  // tool_use id → the command it runs (Bash/PowerShell `command`), echoed as the first line of
+  // the task's terminal so it reads like one.
+  private toolCommands = new Map<string, string>();
+  // task id → command, once `task_started` tied the task to its tool_use.
+  private bgCommands = new Map<string, string>();
+
+  // Follows the `.output` file the engine writes for each background command and hands the new
+  // bytes to `hooks.bgOutput` (see BgOutputTail.ts). `bgBegun` = tasks the sink already knows.
+  private bgOutput = new BgOutputTail((id, chunk) => this.bgWrite(id, chunk));
+  private bgBegun = new Set<string>();
 
   // PER-TAB overrides (in memory). Empty = uses the settings default.
-  // Engine of THIS tab. Per tab and not global because N Claude tabs and one
-  // Tootega tab side by side is the intended use: different processes, and the
-  // Claude ones never touch the local server.
+  // Engine of THIS tab. Per tab and not global because agents side by side is the
+  // intended use: different processes, nothing shared between them.
   engineOverride?: EngineId;
   /** Empty history already announced for this tab (local engine only). */
   private historyAnnounced = false;
   modelOverride?: string;
   effortOverride?: string;
   permissionOverride?: string;
-  // Allow agents (Task) and workflows (Workflow). undefined = uses the settings default.
-  allowAgentsOverride?: boolean;
 
   // Streaming state
   private currentAssistantId?: string;
@@ -188,25 +203,44 @@ export class Session {
   engine(): EngineId {
     return this.engineOverride ?? this.hooks.engine?.() ?? 'claude';
   }
-  /** Changing engine changes which program answers: the process has to go. */
+  /** A conversation exists (live or on disk). It belongs to the engine that wrote it. */
+  hasConversation(): boolean {
+    return !!(this.sessionId ?? this.resumeId);
+  }
+  /**
+   * Changing engine changes which program answers, and no engine knows another's conversations,
+   * models, commands or skills: the tab starts over. The host only does this to a tab with no
+   * conversation yet (see setTabEngine).
+   */
   setEngine(v: EngineId): void {
     if (this.engine() === v) return;
+    this.clearConversation();
     this.engineOverride = v;
-    this.stop();
+    this.modelOverride = undefined;
+    this.effortOverride = undefined;
+    this.slashCommands = [];
+    this.lastSkills = undefined;
+    this.lastTools = undefined;
+    this.lastMcpServers = undefined;
+    this.lastMcpErrors = undefined;
   }
 
   model(): string {
     if (this.modelOverride) return this.modelOverride;
-    return this.hooks.settings().model;
+    const s = this.hooks.settings();
+    return this.engine() === 'codex' ? (s.codexModel ?? 'default') : s.model;
   }
   effort(): string {
-    return this.effortOverride ?? this.hooks.settings().effort;
+    if (this.effortOverride) return this.effortOverride;
+    const s = this.hooks.settings();
+    return this.engine() === 'codex' ? (s.codexEffort ?? 'default') : s.effort;
   }
   permission(): string {
     return this.permissionOverride ?? this.hooks.settings().permission;
   }
+  /** Subagents and workflows (`tootega.allowAgents`): a setting only, off by default. */
   allowAgents(): boolean {
-    return this.allowAgentsOverride ?? this.hooks.settings().allowAgents;
+    return this.hooks.settings().allowAgents;
   }
 
   setModel(m: string): void {
@@ -221,10 +255,6 @@ export class Session {
     this.permissionOverride = p;
     this.stop();
   }
-  setAllowAgents(v: boolean): void {
-    this.allowAgentsOverride = v;
-    this.stop();
-  }
 
   ensureCli(): void {
     if (this.cli) return;
@@ -236,6 +266,7 @@ export class Session {
       cwd: this.hooks.cwd(),
       engine,
       server: engine === 'tootega' ? this.hooks.engineServer?.() : undefined,
+      ...(engine === 'codex' ? this.hooks.codexBridge?.() : undefined),
       model: model && model !== 'default' ? model : undefined,
       effort: effort && effort !== 'default' ? effort : undefined,
       permissionMode: this.permission(),
@@ -259,7 +290,9 @@ export class Session {
     this.cli.on('event', (e: ClaudeEvent) => this.onCliEvent(e));
     this.cli.on('stderr', (t: string) => {
       log(`[cli stderr] ${t.trim()}`);
-      if (isAuthError(t)) this.hooks.onAuthRequired();
+      // Codex logs auth noise on stderr even when it goes on to answer; when it matters, the
+      // turn itself fails with the way out in its text.
+      if (this.engine() !== 'codex' && isAuthError(t)) this.hooks.onAuthRequired();
     });
     this.cli.on('exit', (code) => {
       log(`CLI exited (${code})`);
@@ -568,7 +601,10 @@ export class Session {
     let changed = false;
     for (const id of [...this.bgTasks.keys()]) {
       if (!live.has(id)) {
+        const label = this.bgTasks.get(id);
         this.bgTasks.delete(id);
+        // Killed tasks emit no notification: this is the only place they end.
+        void this.finishBgOutput(id, 'killed', undefined, label);
         changed = true;
       }
     }
@@ -583,9 +619,53 @@ export class Session {
   /** Clears the background state (session stop/cleanup). */
   private resetBgTasks(): void {
     this.toolNames.clear();
+    this.toolCommands.clear();
+    this.bgOutput.stopAll();
+    for (const id of this.bgBegun) this.hooks.bgOutput?.end(id, { status: 'killed' });
+    this.bgBegun.clear();
+    this.bgCommands.clear();
     if (this.bgTasks.size === 0) return;
     this.bgTasks.clear();
     this.emitBackground();
+  }
+
+  /** Tells the sink about a task the first time there is something to show for it. */
+  private bgBegin(id: string, known?: { tool: string; label: string }): void {
+    if (this.bgBegun.has(id) || !this.hooks.bgOutput) return;
+    const t = known ?? this.bgTasks.get(id) ?? { tool: 'Bash', label: id };
+    this.bgBegun.add(id);
+    this.hooks.bgOutput.begin(id, { tool: t.tool, label: t.label, command: this.bgCommands.get(id) });
+  }
+
+  private bgWrite(id: string, chunk: string): void {
+    this.bgBegin(id, this.bgEnding.get(id));
+    this.hooks.bgOutput?.write(id, chunk);
+  }
+
+  // Tasks being drained after they left `bgTasks` — their name is still needed if the sink
+  // only hears of them now (a task too quick to have been followed live).
+  private bgEnding = new Map<string, { tool: string; label: string }>();
+
+  /**
+   * Last read of a finished task's output, then its verdict. `task_updated` and
+   * `task_notification` both end a task — the first one drains the file, the second only
+   * carries the exit code (in its summary), so the verdict goes out once, with the code.
+   */
+  private async finishBgOutput(id: string, status: string, s: any, known?: { tool: string; label: string }): Promise<void> {
+    if (known) this.bgEnding.set(id, known);
+    const path = typeof s?.output_file === 'string' ? s.output_file : undefined;
+    await this.bgOutput.finish(id, path);
+    const code = /exit code (-?\d+)/i.exec(String(s?.summary ?? ''))?.[1];
+    // Wait for the event that knows the exit code; `killed`/`stopped` never get one. If it
+    // does not come (it is not guaranteed), close the terminal's story without the code.
+    if (code === undefined && s?.subtype === 'task_updated' && (status === 'completed' || status === 'failed')) {
+      setTimeout(() => void this.finishBgOutput(id, status, undefined), 3000);
+      return;
+    }
+    this.bgEnding.delete(id);
+    this.bgCommands.delete(id);
+    if (!this.bgBegun.delete(id)) return;
+    this.hooks.bgOutput?.end(id, { status, exitCode: code !== undefined ? Number(code) : undefined });
   }
 
   private emitBackground(): void {
@@ -636,6 +716,9 @@ export class Session {
         if (s.subtype === 'task_started') {
           const tool = this.toolNames.get(s.tool_use_id) ?? taskTool(s.task_type);
           this.toolNames.delete(s.tool_use_id);
+          const command = this.toolCommands.get(s.tool_use_id);
+          this.toolCommands.delete(s.tool_use_id);
+          if (command) this.bgCommands.set(String(s.task_id), command);
           this.addBgTask(String(s.task_id), tool, String(s.description ?? s.task_id));
           break;
         }
@@ -644,7 +727,12 @@ export class Session {
           // failed, killed by the agent). `background_tasks_changed` covers this too,
           // but closing here avoids depending on the order between the two events.
           const status = String(s.status ?? s.patch?.status ?? '');
-          if (status && status !== 'running') this.clearBgTask(String(s.task_id));
+          if (status && status !== 'running') {
+            const id = String(s.task_id);
+            const known = this.bgTasks.get(id);
+            this.clearBgTask(id);
+            void this.finishBgOutput(id, status, s, known);
+          }
           // Task finished with the session idle: the CLI opens a turn on its own
           // to react to the notification. Without marking busy, that turn's `result` would fall into
           // the "stray/replay" discard and wouldn't be counted. A killed task (`stopped`/
@@ -690,6 +778,11 @@ export class Session {
             this.noticesSeen.add(notice.id);
             this.emit({ kind: 'engineNotice', ...notice });
           }
+          break;
+        }
+        // The Codex bridge learns the window with the first usage, after the init.
+        if (s.subtype === 'context_window') {
+          if (typeof s.context_window === 'number') this.stats.setContextLimit(s.context_window);
           break;
         }
         if (s.subtype === 'init') {
@@ -830,7 +923,7 @@ export class Session {
           break;
         }
         const errText = String(r.result ?? r.error ?? '').trim();
-        if (r.is_error && isAuthError(errText)) {
+        if (r.is_error && this.engine() !== 'codex' && isAuthError(errText)) {
           this.hooks.onAuthRequired();
         } else if (r.is_error) {
           // Error reported by the CLI at the end of the turn. A transient one (drop/stall, CLI
@@ -986,6 +1079,8 @@ export class Session {
           // name so the task can be named when the matching `task_started` arrives.
           if (t.name === 'Workflow' || (t.input as any)?.run_in_background === true) {
             this.toolNames.set(t.id, t.name);
+            const command = (t.input as any)?.command;
+            if (typeof command === 'string' && command) this.toolCommands.set(t.id, command);
           }
         }
       }
@@ -1022,6 +1117,12 @@ export class Session {
       if ((b as any).type === 'tool_result') {
         const r = b as ToolResultBlock;
         this.emit({ kind: 'toolResult', toolUseId: r.tool_use_id, content: r.content, isError: r.is_error });
+        // Background launch: its result names the file the engine streams the output to.
+        const launch = this.hooks.bgOutput ? parseBgLaunch(resultText(r.content)) : undefined;
+        if (launch && this.bgTasks.has(launch.id)) {
+          this.bgBegin(launch.id);
+          this.bgOutput.start(launch.id, launch.path);
+        }
       }
     }
   }
@@ -1034,6 +1135,13 @@ export class Session {
     this.emittedTools.clear();
     this.subagentStreamed.clear();
   }
+}
+
+// Plain text of a tool_result's content (string or array of text blocks).
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map((c: any) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).join('');
 }
 
 // Tool label from the engine's `task_type`. Used only when the task shows up

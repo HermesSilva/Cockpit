@@ -66,7 +66,7 @@ export function UsageModal({ t, locale, usage, onClose, onManage, onEnableTracki
                   <Row k={t('usage.authMethod')} v={authLabel(usage.account.authMethod)} />
                   {usage.account.email && <Row k={t('usage.email')} v={usage.account.email} />}
                   {usage.account.orgName && <Row k={t('usage.org')} v={usage.account.orgName} />}
-                  {usage.account.plan && <Row k={t('usage.plan')} v={planLabel(usage.account.plan)} accent />}
+                  {usage.account.plan && <Row k={t('usage.plan')} v={planLabel(usage.account.plan, usage.account.authMethod)} accent />}
                   {usage.account.loginExpiresAt && (
                     <Row
                       k={t('usage.loginExpires')}
@@ -528,9 +528,9 @@ function authLabel(m?: string): string {
   if (m === 'apiKey') return 'API key';
   return m || '—';
 }
-function planLabel(p?: string): string {
-  if (!p) return '—';
-  return `Claude ${p.charAt(0).toUpperCase()}${p.slice(1)}`;
+function planLabel(plan: string, authMethod?: string): string {
+  const brand = authMethod?.toLowerCase() === 'chatgpt' ? 'ChatGPT' : 'Claude';
+  return `${brand} ${plan.charAt(0).toUpperCase()}${plan.slice(1)}`;
 }
 
 // "Resets in 3h" / "3d" / "12m" a partir do ISO de reset.

@@ -12,12 +12,15 @@ interface Props {
   listed?: number;
   hooks?: HookInjection[];
   busy: boolean;
+  engine?: string;
   onRefresh: () => void;
   onOverride: (name: string, value: SkillOverride) => void;
   onClose: () => void;
 }
 
 const OVERRIDES: SkillOverride[] = ['on', 'name-only', 'user-invocable-only', 'off'];
+// Codex only turns a skill on or off; offering the levels between would be a control that lies.
+const CODEX_OVERRIDES: SkillOverride[] = ['on', 'off'];
 
 // Known Claude Code hook events (the trigger each one fires on). DirectoryAdded is new
 // in 2.1.219 (fires after /add-dir or an SDK register_repo_root). An unknown event falls
@@ -79,6 +82,7 @@ export function SkillsModal({
   listed,
   hooks,
   busy,
+  engine,
   onRefresh,
   onOverride,
   onClose,
@@ -187,7 +191,14 @@ export function SkillsModal({
                     <span className="skills-group-n">{items.length}</span>
                   </div>
                   {items.map((s) => (
-                    <SkillRow key={s.name} t={t} s={s} maxMeta={maxMeta} onOverride={onOverride} />
+                    <SkillRow
+                      key={s.name}
+                      t={t}
+                      s={s}
+                      maxMeta={maxMeta}
+                      overrides={engine === 'codex' ? CODEX_OVERRIDES : OVERRIDES}
+                      onOverride={onOverride}
+                    />
                   ))}
                 </div>
               ))}
@@ -263,11 +274,13 @@ function SkillRow({
   t,
   s,
   maxMeta,
+  overrides,
   onOverride,
 }: {
   t: Translator;
   s: SkillState;
   maxMeta: number;
+  overrides: SkillOverride[];
   onOverride: (name: string, value: SkillOverride) => void;
 }) {
   const obs = observed(s);
@@ -321,7 +334,7 @@ function SkillRow({
           value={s.override ?? 'on'}
           onChange={(e) => onOverride(s.name, e.target.value as SkillOverride)}
         >
-          {OVERRIDES.map((o) => (
+          {overrides.map((o) => (
             <option key={o} value={o}>
               {t(`skills.override.${o}` as never)}
             </option>

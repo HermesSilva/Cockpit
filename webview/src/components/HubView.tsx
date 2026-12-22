@@ -27,6 +27,7 @@ interface Props {
   cockpitVersion?: string;
   cliVersion?: string;
   cliLatest?: string;
+  engine?: string; // agent of the active tab: whose CLI, version and account the Hub shows
   stats?: StatsSnapshot;
   busy?: boolean; // contexto ativo processando um turno → spinner no card
   config?: SessionConfig;
@@ -51,7 +52,6 @@ interface Props {
   onRemoveModel: (model: string) => void;
   onEffort: (effort: string) => void;
   onPermission: (mode: string) => void;
-  onAllowAgents: (value: boolean) => void;
   onEngine: (engine: string) => void;
   onResume: (id: string) => void;
   onReload: (id: string) => void;
@@ -71,6 +71,7 @@ export function HubView({
   cockpitVersion,
   cliVersion,
   cliLatest,
+  engine,
   stats,
   busy,
   config,
@@ -95,7 +96,6 @@ export function HubView({
   onRemoveModel,
   onEffort,
   onPermission,
-  onAllowAgents,
   onEngine,
   onResume,
   onReload,
@@ -104,6 +104,11 @@ export function HubView({
   onRename,
   onDeleteAll,
 }: Props) {
+  const codex = engine === 'codex';
+  const cliName = codex ? 'Codex CLI' : engine === 'tootega' ? 'Tootega Code CLI' : 'Claude CLI';
+  const minVersion = codex ? MIN_CODEX_VERSION : MIN_CLI_VERSION;
+  const belowMin = semverLt(cliVersion, minVersion);
+  const outdated = belowMin || cliOutdated(cliVersion, cliLatest);
   return (
     <div className="hub">
       <header className="hub-head">
@@ -131,24 +136,22 @@ export function HubView({
           <>
             <Tooltip
               text={
-                cliBelowMin(cliVersion)
-                  ? t('about.cliBelowMin', MIN_CLI_VERSION)
-                  : t('about.cliReleaseNotes')
+                belowMin ? t('about.cliBelowMin', minVersion) : t('about.cliReleaseNotes')
               }
             >
               <button
                 type="button"
-                className={`hub-cli ${cliOutdated(cliVersion, cliLatest) || cliBelowMin(cliVersion) ? 'outdated' : ''}`}
-                onClick={() => onOpenLink(CLI_RELEASES_URL)}
+                className={`hub-cli ${outdated ? 'outdated' : ''}`}
+                onClick={() => onOpenLink(codex ? CODEX_RELEASES_URL : CLI_RELEASES_URL)}
               >
-                Claude CLI {semver(cliVersion) ?? cliVersion}
+                {cliName} {semver(cliVersion) ?? cliVersion}
               </button>
             </Tooltip>
-            {(cliOutdated(cliVersion, cliLatest) || cliBelowMin(cliVersion)) && (
+            {outdated && (
               <Tooltip
                 text={
-                  cliBelowMin(cliVersion)
-                    ? t('about.cliBelowMin', MIN_CLI_VERSION)
+                  belowMin
+                    ? t('about.cliBelowMin', minVersion)
                     : t('about.cliOutdated', semver(cliLatest) ?? cliLatest ?? '')
                 }
               >
@@ -159,9 +162,25 @@ export function HubView({
             )}
           </>
         ) : (
-          <Tooltip text={t('about.install.tip')}>
-            <button type="button" className="hub-update install" onClick={onInstall}>
-              ⤓ {t('about.install')}
+          <>
+            {/* The agent in use is always named, installed or not. */}
+            <span className={`hub-cli${cliMissing ? ' outdated' : ''}`}>
+              {cliName}
+              {cliMissing && ` · ${t('about.notInstalled')}`}
+            </span>
+            {cliMissing && (
+              <Tooltip text={t('about.install.tip')}>
+                <button type="button" className="hub-update install" onClick={onInstall}>
+                  ⤓ {t('about.install')}
+                </button>
+              </Tooltip>
+            )}
+          </>
+        )}
+        {!cliMissing && !loggedIn && (
+          <Tooltip text={t('tip.login.desc')}>
+            <button type="button" className="hub-update hub-login" onClick={onLogin}>
+              ⚠ {t('about.notSignedIn')}
             </button>
           </Tooltip>
         )}
@@ -216,7 +235,7 @@ export function HubView({
           {cliMissing ? (
             <div className="muted">{t('status.cliMissing')}</div>
           ) : stats ? (
-            <ContextInfo t={t} locale={locale} stats={stats} busy={busy} />
+            <ContextInfo t={t} locale={locale} stats={stats} busy={busy} codex={codex} />
           ) : (
             <div className="muted">{t('ctxPanel.noStats')}</div>
           )}
@@ -230,7 +249,6 @@ export function HubView({
                 onRemoveModel={onRemoveModel}
                 onEffort={onEffort}
                 onPermission={onPermission}
-                onAllowAgents={onAllowAgents}
                 onEngine={onEngine}
               />
             </div>
@@ -389,21 +407,25 @@ function SessionCard({
           {s.title || t('session.untitled')}
         </span>
         <span className="ctx-card-meta">
+          {s.engine === 'codex' && <span className="ctx-card-agent">Codex</span>}
           {fmtDate(s.updatedAt)} · {s.messageCount} {t('sessions.messages')}
           {s.sizeBytes != null && <span className="muted"> · {fmtBytes(s.sizeBytes)}</span>}
         </span>
         <span className="ctx-card-actions">
-          <span
-            className="ctx-card-remote"
-            title={t('sessions.remote')}
-            role="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemote(s.id);
-            }}
-          >
-            📱
-          </span>
+          {/* Remote Control is Claude Code's: a Codex conversation has none to offer. */}
+          {s.engine !== 'codex' && (
+            <span
+              className="ctx-card-remote"
+              title={t('sessions.remote')}
+              role="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemote(s.id);
+              }}
+            >
+              📱
+            </span>
+          )}
           <span
             className="ctx-card-reload"
             title={t('sessions.reload')}
@@ -481,11 +503,13 @@ function ContextInfo({
   locale,
   stats,
   busy,
+  codex,
 }: {
   t: Translator;
   locale: string;
   stats: StatsSnapshot;
   busy?: boolean;
+  codex: boolean;
 }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -541,7 +565,8 @@ function ContextInfo({
       )}
 
       {/* Vida do cache (TTL de 1h) + keep-alive */}
-      {stats.cacheExpiresAt != null && (
+      {/* The 1h lifetime is Claude's rule; OpenAI promises none, so there is nothing to count. */}
+      {!codex && stats.cacheExpiresAt != null && (
         <CacheLife t={t} stats={stats} now={now} />
       )}
 
@@ -685,6 +710,10 @@ const CLI_RELEASES_URL = 'https://github.com/anthropics/claude-code/releases';
 // Esc (interrupt) being dropped at the start of a turn in stream-json sessions,
 // which is exactly the channel we use. Below that, the Stop button may not take effect.
 const MIN_CLI_VERSION = '2.1.162';
+// Codex floor: the version the bridge (shared/codex) was written and tested against. Its
+// app-server protocol is still marked experimental, so an older CLI may not speak it.
+const MIN_CODEX_VERSION = '0.179.0';
+const CODEX_RELEASES_URL = 'https://github.com/openai/codex/releases';
 
 /** a < b (3-part semver). false when either version isn't recognized. */
 function semverLt(a?: string, b?: string): boolean {
@@ -702,11 +731,6 @@ function semverLt(a?: string, b?: string): boolean {
 
 function cliOutdated(installed?: string, latest?: string): boolean {
   return semverLt(installed, latest);
-}
-
-/** A CLI old enough to break Stop — a stronger warning than "outdated". */
-function cliBelowMin(installed?: string): boolean {
-  return semverLt(installed, MIN_CLI_VERSION);
 }
 
 function prettyChip(id: string): string {

@@ -25,6 +25,7 @@ export interface TabState {
   id: string;
   title: string;
   status: 'idle' | 'busy' | 'error';
+  engine?: string; // agent of this tab; absent = claude
   // Background tasks (Workflow / run_in_background) still running after the
   // turn ended. Independent of `status`: the composer stays enabled, but the
   // timeline and the Hub card show the "running" spinner and the list of what
@@ -51,16 +52,20 @@ export interface TabState {
   authRequired?: boolean;
 }
 
+/** What the host reported about one agent's CLI. */
+export interface CliState {
+  available: boolean;
+  checked?: boolean; // the host already reported the status (false = still loading)
+  version?: string;
+  error?: string;
+  latest?: string; // latest Claude CLI version (npm)
+  cockpitVersion?: string; // the extension's version
+}
+
 export interface UiState {
   locale: string;
-  cli: {
-    available: boolean;
-    checked?: boolean; // the host already reported the status (false = still loading)
-    version?: string;
-    error?: string;
-    latest?: string; // latest Claude CLI version (npm)
-    cockpitVersion?: string; // the extension's version
-  };
+  // Per agent: with tabs on different agents, one CLI missing must not lock the other's tabs.
+  clis: Record<string, CliState>;
   config?: SessionConfig;
   sessions: SessionInfo[];
   sessionsCwd?: string;
@@ -69,26 +74,38 @@ export interface UiState {
   showSessions: boolean;
   showContext: boolean;
   error?: string;
-  loggedIn: boolean; // login state (Sign in vs Sign out). Optimistic until confirmed.
+  logins: Record<string, boolean>; // per agent: signed in or not (see loggedInTo)
   tabs: TabState[];
   activeTab: string;
 }
 
 export const initialState: UiState = {
   locale: 'en',
-  cli: { available: false },
+  clis: {},
   sessions: [],
   slashMeta: {},
   slashResearching: false,
   showSessions: false,
   showContext: false,
-  loggedIn: true,
+  logins: {},
   tabs: [],
   activeTab: '',
 };
 
 function emptyTab(id: string, title = '', status: TabState['status'] = 'idle'): TabState {
   return { id, title, status, items: [], todos: [], slashCommands: [] };
+}
+
+/** Whether the tab's agent is signed in. Optimistic until its CLI says otherwise. */
+export function loggedInTo(state: UiState, engine: string | undefined): boolean {
+  return state.logins[engine ?? 'claude'] ?? true;
+}
+
+const NO_CLI: CliState = { available: false };
+
+/** Status of the CLI behind a tab. */
+export function cliOf(state: UiState, engine: string | undefined): CliState {
+  return state.clis[engine ?? 'claude'] ?? NO_CLI;
 }
 
 /** Active tab (or undefined when there is none yet). */
@@ -173,13 +190,16 @@ export function reducer(state: UiState, action: Action): UiState {
     case 'cliStatus':
       return {
         ...state,
-        cli: {
-          available: msg.available,
-          checked: true,
-          version: msg.version,
-          error: msg.error,
-          latest: msg.latest,
-          cockpitVersion: msg.cockpitVersion,
+        clis: {
+          ...state.clis,
+          [msg.engine ?? 'claude']: {
+            available: msg.available,
+            checked: true,
+            version: msg.version,
+            error: msg.error,
+            latest: msg.latest,
+            cockpitVersion: msg.cockpitVersion,
+          },
         },
       };
     case 'sessions':
@@ -191,7 +211,7 @@ export function reducer(state: UiState, action: Action): UiState {
     case 'openSessions':
       return { ...state, showSessions: true };
     case 'auth':
-      return { ...state, loggedIn: msg.loggedIn };
+      return { ...state, logins: { ...state.logins, [msg.engine ?? 'claude']: msg.loggedIn } };
     case 'error':
       return { ...state, error: msg.message };
     case 'tabs': {
@@ -209,9 +229,10 @@ export function reducer(state: UiState, action: Action): UiState {
               title: info.title,
               status: info.status,
               sessionId: info.sessionId,
+              engine: info.engine,
               historyLoaded: prev.historyLoaded || adopted,
             }
-          : { ...emptyTab(info.id, info.title, info.status), sessionId: info.sessionId };
+          : { ...emptyTab(info.id, info.title, info.status), sessionId: info.sessionId, engine: info.engine };
       });
       return { ...state, tabs, activeTab: msg.activeTab };
     }

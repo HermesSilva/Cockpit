@@ -13,8 +13,14 @@ import {
   enginePath,
   tootegaEnabled,
   tootegaServer,
+  bindEngineState,
+  codexTranscriptDir,
+  defaultEngine,
+  rememberEngine,
+  toEngineId,
 } from '../cli/Engine';
 import type { EngineId } from '../cli/Engine';
+import { codexQuery, type CodexModel } from '../cli/CodexQuery';
 import { loadTootegaTranscript } from '../cli/TootegaTranscript';
 import { CacheKeeper } from '../cli/CacheKeeper';
 import {
@@ -31,7 +37,8 @@ import {
   deleteSession,
   deleteAllSessions,
   truncateTranscriptAt,
-  latestSessionId,
+  latestSession,
+  encodeCwd,
 } from '../session/SessionStore';
 import { resolveMinEffort, EFFORT_RANK } from '../session/RepoDirectives';
 import { VoiceSession } from '../cli/VoiceStream';
@@ -70,9 +77,10 @@ import { CredentialsStore } from '../secrets/CredentialsStore';
 import { buildSystemPrompt } from '../cli/SystemPromptTemplate';
 import type { LimitWindow, HostToWebview, WebviewToHost, TabInfo, UsageBucket, ScopedBucket, VoiceReplacement, ModelMeta, SkillOverride, MentionItem } from '../../shared/protocol';
 import { Session, type SessionHooks } from '../session/Session';
+import { BgTerminals } from './BgTerminals';
 import { resolveLocale } from '../i18n/host';
 import { researchCommands } from '../cli/SlashCommandResearch';
-import { getLatestCliVersion } from '../cli/CliVersion';
+import { getLatestCliVersion, CLAUDE_PKG, CODEX_PKG } from '../cli/CliVersion';
 import { log, dlog } from '../util/logger';
 
 // NO curated model list. The CLI has no `models` subcommand (checked on 2.1.220: `--model`
@@ -82,8 +90,9 @@ import { log, dlog } from '../util/logger';
 // A model whose window is 1M is offered as `<id>[1m]` — see `pickerIds` in ModelDiscovery.
 const EFFORT_OPTIONS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
 const PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
-// Engines on offer: see `availableEngines` — one entry while the Tootega switch is off, and
-// the picker hides itself when there is nothing to choose between.
+// Codex effort levels until its catalogue answers (then each model brings its own list).
+const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+const CODEX_INSTALL_CMD = 'npm install -g @openai/codex@latest';
 // A statusline cache older than this isn't trustworthy as the "real" % (it misleads).
 const USAGE_CACHE_MAX_AGE_MS = 6 * 3600_000; // 6h
 
@@ -91,7 +100,6 @@ const USAGE_CACHE_MAX_AGE_MS = 6 * 3600_000; // 6h
 interface SessionPrefs {
   model?: string;
   effort?: string;
-  allowAgents?: boolean;
 }
 
 // --- Render watchdog ---
@@ -130,9 +138,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   // Tabs: each one is a Session (CLI runtime + stats + streaming) in parallel.
   private sessions = new Map<string, Session>();
+  // Background commands' live output, one terminal per task in the Terminal panel.
+  private bgTerminals = new BgTerminals();
   // Cache keep-alive: renews the ticked contexts in the background (even closed ones).
   private cacheKeeper = new CacheKeeper({
-    claudePath: () => this.claudePath(),
+    claudePath: () => this.claudePath('claude'),
     pingOpen: (id) => this.pingOpenSession(id),
   });
   private tabMeta = new Map<string, { title: string; status: 'idle' | 'busy' | 'error' }>();
@@ -167,7 +177,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     model?: string;
     effort?: string;
     permission?: string;
-    allowAgents?: boolean;
   };
   private statusBar?: vscode.StatusBarItem;
   // Reload button in the status bar: always visible while a Cockpit panel is
@@ -219,6 +228,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.secrets = secrets;
     if (secrets) this.creds = new CredentialsStore(secrets);
     this.defaults = readClaudeDefaults();
+    bindEngineState(this.memory, () => this.sessions.get(this.activeTab)?.engine());
+    this.codexModels = this.memory.get<CodexModel[]>('codexModels', []);
+    this.registerCodexContexts();
     setOneMContextDisabled(oneMContextDisabled(this.workspaceCwd()));
     this.observedDefaultModel = this.memory.get<string>('defaultModel');
     this.restoreDiscovery();
@@ -231,9 +243,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.reloadBar.command = 'tootega.reloadView';
     this.updateReloadBar();
     setInternalModel(this.cfg().get<string>('internalModel', '')); // model of the internal calls
-    // Account-bound extras only exist for the Claude engine; running them
-    // against the local agent would spawn it just to fail.
-    if (engineCaps().account) void resolveAccountKey(this.claudePath());
+    // The voice dictionary is keyed by the Claude account, whatever agent the tabs run on.
+    void resolveAccountKey(this.claudePath('claude'));
     // Closing the Remote Control terminal ends the remote session: the tab goes back to being
     // driven from the Cockpit.
     // A file dropped from the OS on a Cockpit panel without Shift never reaches the webview:
@@ -276,6 +287,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     // host left the previous engines running — seven agent.exe at once, on a
     // machine where each one is a live conversation.
     for (const s of this.sessions.values()) s.stop();
+    this.bgTerminals.dispose();
     this.cacheKeeper.stop();
     this.otel.stop();
     if (this.watchdog) clearInterval(this.watchdog);
@@ -339,7 +351,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
       },
       onResult: () => {
-        this.notifyComplete();
+        this.notifyComplete(tabId);
         void this.refreshUsage(); // fetches fresh usage at the end of each interaction (no persisted cache)
         this.sendSessions(); // the new/updated session is already on disk — reflected in the context list
       },
@@ -353,7 +365,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         const message =
           info.kind === 'aborted'
             ? vscode.l10n.t(
-                'Claude process exited unexpectedly (code {0}) before finishing the turn. Send again to continue.',
+                '{0} exited unexpectedly (code {1}) before finishing the turn. Send again to continue.',
+                engineLabel(this.sessions.get(tabId)?.engine() ?? 'claude'),
                 String(info.code ?? '?'),
               )
             : info.kind === 'transient'
@@ -363,18 +376,23 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         this.updateStatusBar(this.anyBusy());
       },
       fileText: (tool, input) => this.currentFileText(tool, input),
+      bgOutput: this.bgTerminals,
       onToolUse: (tool, input) => this.autoSaveForTool(tool, input),
       savePlan: (plan) => this.savePlanFile(plan),
       claudePath: (engine) => this.claudePath(engine),
       cwd: () => this.workspaceCwd(),
-      engine: () => currentEngine(),
+      // Every tab is pinned at creation (createTab): this only answers a session without a pin.
+      engine: () => defaultEngine(),
       engineServer: () => tootegaServer(),
+      codexBridge: () => ({ bridgePath: this.codexBridgePath(), transcriptDir: this.codexDir() }),
       settings: () => ({
         model: this.cfg().get<string>('model', '') || 'default',
         effort: this.cfg().get<string>('effort', 'default') || 'default',
         permission: this.cfg().get<string>('permissionMode', 'default') || 'default',
         allowAgents: this.cfg().get<boolean>('allowAgents', false),
         enableTodoTools: this.cfg().get<boolean>('enableTodoTools', false),
+        codexModel: this.cfg().get<string>('codexModel', '') || 'default',
+        codexEffort: this.cfg().get<string>('codexEffort', 'default') || 'default',
       }),
       askLanguage: () => this.askLanguageCode(),
       extraSystemPrompt: () => this.extraSystemPrompt(),
@@ -413,7 +431,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private createTab(): string {
     const id = `t${++this.tabSeq}`;
     const s = new Session(this.hooksFor(id));
-    if (this.lastLimits) s.applyLimits(this.lastLimits, this.lastLimitsSource);
+    // Pinned from birth: a pick in one tab must never move another one's agent.
+    s.engineOverride = defaultEngine();
+    this.applyAccountLimits(s);
     this.applySkillOverrides(s);
     this.sessions.set(id, s);
     this.tabMeta.set(id, { title: '', status: 'idle' });
@@ -426,6 +446,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (!this.sessions.has(tabId)) return;
     this.activeTab = tabId;
     this.postTabs();
+    this.reportEngineIfChanged();
     // Combos (model/effort/permission) e stats refletem a aba ativa.
     this.sendConfig();
     this.post({ kind: 'stats', stats: this.sessions.get(tabId)!.snapshot() }, tabId);
@@ -444,21 +465,22 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       model: s.modelOverride,
       effort: s.effortOverride,
       permission: s.permissionOverride,
-      allowAgents: s.allowAgentsOverride,
     };
   }
 
   /** Cria um contexto novo (conversa vazia) e abre seu painel. */
-  private openNewTab(): void {
+  private openNewTab(engine?: EngineId): void {
     // The new context inherits the values currently chosen in the active tab's dropdowns.
     const prevTab = this.activeTab;
     const prev = this.sessions.get(prevTab);
+    // Model and effort only mean something to the agent they were chosen for.
+    const same = !engine || engine === prev?.engine();
     const inherited = prev
       ? {
-          model: prev.modelOverride,
-          effort: prev.effortOverride,
+          engine: engine ?? prev.engine(),
+          model: same ? prev.modelOverride : undefined,
+          effort: same ? prev.effortOverride : undefined,
           permission: prev.permissionOverride,
-          allowAgents: prev.allowAgentsOverride,
         }
       : undefined;
     // If the dropdowns were edited over the active tab, the choice was for the new
@@ -467,7 +489,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       prev.modelOverride = this.comboBaseline.model;
       prev.effortOverride = this.comboBaseline.effort;
       prev.permissionOverride = this.comboBaseline.permission;
-      prev.allowAgentsOverride = this.comboBaseline.allowAgents;
       this.saveSessionModel(prev);
       this.pendingRestart = false; // the previous tab is back to the original: no pending restart
     }
@@ -476,14 +497,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const id = this.createTab();
     if (inherited) {
       const s = this.sessions.get(id)!;
+      s.engineOverride = inherited.engine;
+      this.applyAccountLimits(s);
       s.modelOverride = inherited.model;
       s.effortOverride = inherited.effort;
       s.permissionOverride = inherited.permission;
-      s.allowAgentsOverride = inherited.allowAgents;
       this.saveSessionModel(s);
     }
     this.openSessionPanel(id);
     this.post({ kind: 'history', items: [] }, id);
+    this.reportEngineIfChanged();
   }
 
   private closeTab(tabId: string): void {
@@ -537,6 +560,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         title: this.tabMeta.get(id)?.title || '',
         status: this.tabMeta.get(id)?.status || 'idle',
         sessionId: s?.sessionId ?? s?.resumeId,
+        engine: s?.engine(),
       };
     });
     this.post({ kind: 'tabs', tabs, activeTab: this.activeTab });
@@ -544,6 +568,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Global side of a session's init: model discovery + default cache. */
   private onSessionInit(model?: string, slashCommands?: string[], tabId?: string): void {
+    if (tabId && this.sessions.get(tabId)?.engine() === 'codex') {
+      this.onCodexInit(tabId, model);
+      return;
+    }
     void this.researchSlash(slashCommands);
     // Re-reads ~/.claude/settings.json: `model`/`effortLevel` can change outside VS Code (the
     // CLI's own /config), and reading it only in the constructor made *Default (…)* show a
@@ -591,6 +619,27 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
     // A freshly started session already has a transcript on disk: refreshes the context grid.
     this.sendSessions();
+  }
+
+  /**
+   * Init of a Codex tab. None of the Claude side applies: its models do not belong in Claude's
+   * catalogue, and its commands need no AI research (skills carry their own description).
+   */
+  private onCodexInit(tabId: string, model?: string): void {
+    const s = this.sessions.get(tabId)!;
+    this.saveSessionModel(s);
+    this.postTaskTimings(tabId);
+    // Codex's own default (its config.toml may name one): only a tab that picked none shows it.
+    if (model && s.model() === 'default' && this.memory.get('codexDefaultModel') !== model) {
+      void this.memory.update('codexDefaultModel', model);
+      this.sendConfig();
+    }
+    this.sendSessions();
+  }
+
+  /** The polled limits are the Claude account's; a Codex tab gets its own from its stream. */
+  private applyAccountLimits(s: Session): void {
+    if (s.engine() !== 'codex' && this.lastLimits) s.applyLimits(this.lastLimits, this.lastLimitsSource);
   }
 
   private lastLimits?: { fiveHour?: LimitWindow; sevenDay?: LimitWindow };
@@ -656,7 +705,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         log(`usage source: ${before} -> ${this.lastUsageSource}${why ? ` (${why})` : ''}`);
       }
       for (const [id, s] of this.sessions) {
-        s.applyLimits(this.lastLimits, this.lastLimitsSource);
+        this.applyAccountLimits(s);
         this.post({ kind: 'stats', stats: s.snapshot() }, id);
       }
     } catch {
@@ -1091,7 +1140,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private primeCommands(tabId: string): void {
     const s = this.sessions.get(tabId);
     if (!s || s.cli || s.busy || s.slashCommands.length) return;
-    if (!this.cliAvailable) return; // resolved in reportCliStatus (which runs earlier in init)
+    if (!this.resolvedPaths.has(s.engine())) return; // resolved in reportCliStatus (earlier in init)
     try {
       s.ensureCli();
     } catch (e) {
@@ -1127,9 +1176,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private sendSessions(): void {
     const cwd = this.workspaceCwd();
     const names = this.memory.get<Record<string, string>>('sessionNames', {});
-    const sessions = listSessions(cwd).map((s) =>
-      names[s.id] ? { ...s, title: names[s.id] } : s,
-    );
+    // Both agents' conversations in one list, each marked with its own: opening one takes the
+    // tab to the agent that wrote it, since no agent can resume another's.
+    const sessions = [
+      ...listSessions(cwd),
+      ...listSessions(cwd, 50, this.codexDir()).map((s) => ({ ...s, engine: 'codex' })),
+    ].map((s) => (names[s.id] ? { ...s, title: names[s.id] } : s));
     // LIVE sessions (in-memory tabs) may not have a listable transcript on
     // disk yet on the CLI's first response. They are merged so the hub reflects running
     // contexts right away, without waiting for the turn to end.
@@ -1150,6 +1202,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         updatedAt: nowIso,
         createdAt: nowIso,
         messageCount: 0,
+        engine: s.engine(),
       });
     }
     sessions.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
@@ -1160,7 +1213,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private async sendPlugins(force = false): Promise<void> {
     this.post({ kind: 'pluginsBusy', busy: true });
     try {
-      const data = await listPlugins(this.claudePath(), force);
+      const data = await listPlugins(this.claudePath('claude'), force);
       this.post({ kind: 'pluginsData', data });
     } catch (e) {
       this.post({ kind: 'pluginsError', message: String(e) });
@@ -1177,9 +1230,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   ): Promise<void> {
     this.post({ kind: 'pluginsBusy', busy: true, label: `${action} ${arg}` });
     try {
-      const r = await pluginAction(this.claudePath(), action, arg, scope);
+      const r = await pluginAction(this.claudePath('claude'), action, arg, scope);
       if (!r.ok) this.post({ kind: 'pluginsError', message: r.message ?? 'failed' });
-      const data = await listPlugins(this.claudePath());
+      const data = await listPlugins(this.claudePath('claude'));
       this.post({ kind: 'pluginsData', data });
     } catch (e) {
       this.post({ kind: 'pluginsError', message: String(e) });
@@ -1196,7 +1249,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private async sendMcp(s: Session): Promise<void> {
     this.post({ kind: 'mcpBusy', busy: true });
     try {
-      const list = await fetchMcpList(this.claudePath());
+      if (s.engine() === 'codex') {
+        const r = await this.askCodex('mcp');
+        this.post({ kind: 'mcpData', data: { servers: r?.servers ?? [], generatedAt: new Date().toISOString() } });
+        return;
+      }
+      const list = await fetchMcpList(this.claudePath('claude'));
       const servers = mergeMcpStatus(s.lastTools, s.lastMcpServers, list, s.lastMcpErrors);
       this.post({ kind: 'mcpData', data: { servers, generatedAt: new Date().toISOString() } });
     } catch (e) {
@@ -1209,9 +1267,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Gathers the account + real (hot) limits and sends them to the webview (Usage button). */
   private async sendUsage(): Promise<void> {
+    if (currentEngine() === 'codex') return this.sendCodexUsage();
     try {
       await this.refreshUsage(true); // forces a fresh API call (hot data on click)
-      const account = await fetchAuthStatus(this.claudePath());
+      const account = await fetchAuthStatus(this.claudePath('claude'));
       const cache = readUsageCache();
       const scoped = this.lastScoped ?? cache?.weeklyScoped;
       // Session flags (fast mode, model label, effort) come only from the statusline
@@ -1255,6 +1314,96 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /** The Usage modal of a Codex tab: ChatGPT account and Codex limits, from Codex itself. */
+  private async sendCodexUsage(): Promise<void> {
+    const r = await this.askCodex('usage');
+    const { fiveHour, sevenDay, weeklyScoped, error, ...account } = r ?? { loggedIn: false, error: 'codex' };
+    const live = !!(fiveHour || sevenDay);
+    this.post({
+      kind: 'usageData',
+      data: {
+        account,
+        buckets: { fiveHour, sevenDay, weeklyScoped },
+        source: live ? 'api' : 'estimate',
+        sourceError: live ? undefined : error,
+        trackingEnabled: true, // nothing to install: the limits come from Codex or not at all
+        generatedAt: new Date().toISOString(),
+      },
+    });
+  }
+
+  // ---- Codex ----
+
+  private codexModels: CodexModel[] = [];
+  private codexModelsTried = false;
+
+  private codexBridgePath(): string {
+    return path.join(this.extensionUri.fsPath, 'dist', 'codex-bridge.js');
+  }
+
+  /** Where this folder's Codex conversations are. */
+  private codexDir(): string {
+    return codexTranscriptDir(encodeCwd(this.workspaceCwd()));
+  }
+
+  private askCodex<K extends Parameters<typeof codexQuery>[3]>(what: K, extra: string[] = []) {
+    return codexQuery<K>(this.codexBridgePath(), this.claudePath('codex'), this.workspaceCwd(), what, extra);
+  }
+
+  /** Transcript folder of an engine's conversations; undefined = Claude's own. */
+  private transcriptDir(engine: EngineId): string | undefined {
+    return engine === 'codex' ? this.codexDir() : undefined;
+  }
+
+  /** The agent that owns a saved conversation: a transcript in the bridge's folder is Codex's. */
+  private engineOfSession(sessionId: string): EngineId {
+    return fs.existsSync(path.join(this.codexDir(), `${sessionId}.jsonl`)) ? 'codex' : 'claude';
+  }
+
+  /** Codex's model catalogue: asked once per window (and after a sign-in), cached for the next. */
+  private async discoverCodexModels(force = false): Promise<void> {
+    if (this.codexModelsTried && !force) return;
+    this.codexModelsTried = true;
+    const r = await this.askCodex('models');
+    if (!r?.models?.length) return;
+    this.codexModels = r.models;
+    void this.memory.update('codexModels', r.models);
+    this.registerCodexContexts();
+    this.refreshContextLimits();
+    this.sendConfig();
+  }
+
+  private registerCodexContexts(): void {
+    for (const m of this.codexModels) if (m.contextTokens) registerModelContext(m.id, m.contextTokens);
+  }
+
+  /** The Model and Effort pickers of a Codex tab. Codex publishes no price: that column is empty. */
+  private codexPicker(s: Session) {
+    const current = s.model();
+    const defaultModel =
+      this.memory.get<string>('codexDefaultModel') ?? this.codexModels.find((m) => m.isDefault)?.id;
+    const active = this.codexModels.find((m) => m.id === (current === 'default' ? defaultModel : current));
+    const meta: Record<string, ModelMeta> = {};
+    for (const m of this.codexModels) meta[m.id] = { label: m.label, contextTokens: m.contextTokens, maxContextTokens: m.maxContextTokens };
+    return {
+      models: ['default', ...this.codexModels.map((m) => m.id)],
+      modelMeta: meta,
+      defaultModel,
+      efforts: ['default', ...(active?.efforts.length ? active.efforts : CODEX_EFFORTS)],
+      defaultEffort: active?.defaultEffort,
+    };
+  }
+
+  /** Deletes conversations in Codex itself: our transcript is only a copy of them. */
+  private deleteFromCodex(ids: string[]): void {
+    for (let i = 0; i < ids.length; i += 200) {
+      const batch = ids.slice(i, i + 200);
+      void this.askCodex('delete', ['--ids', batch.join(',')]).then((r) =>
+        log(`codex: ${r?.deleted ?? 0}/${batch.length} conversation(s) deleted`),
+      );
+    }
+  }
+
   private autoResumeDone = false;
 
   /** Resumes the most recent session ONCE (on the first init). Sessions created later
@@ -1265,8 +1414,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (!this.cfg().get<boolean>('autoResumeLastSession', true)) return;
     const s = this.active();
     if (s.resumeId || s.cli || s.sessionId) return; // there is already an active session
-    const id = latestSessionId(this.workspaceCwd());
+    // The most recent conversation of either agent; the tab goes to the one that wrote it.
+    const claude = latestSession(this.workspaceCwd());
+    const codex = latestSession(this.workspaceCwd(), this.codexDir());
+    const engine: EngineId = codex && codex.m > (claude?.m ?? 0) ? 'codex' : 'claude';
+    const id = (engine === 'codex' ? codex : claude)?.id;
     if (id) {
+      this.pinEngine(s, engine);
       s.resume(id);
       this.restoreSessionModel(s, id); // restaura model/effort salvos
       this.sendConfig(); // reflects the restored model/effort in the dropdowns
@@ -1295,7 +1449,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const items =
       s.engine() === 'tootega'
         ? loadTootegaTranscript(id)
-        : loadTranscript(this.workspaceCwd(), id);
+        : loadTranscript(this.workspaceCwd(), id, this.transcriptDir(s.engine()));
     if (!this.tabMeta.get(tabId)?.title) {
       const names = this.memory.get<Record<string, string>>('sessionNames', {});
       this.setTabTitle(tabId, names[id] || this.titleFromItems(items));
@@ -1317,6 +1471,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const tab = this.createTab();
     this.resumeInTab(tab, sessionId);
     this.openSessionPanel(tab); // opens the context in its own webview
+    this.reportEngineIfChanged();
     this.sendConfig();
   }
 
@@ -1356,6 +1511,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * transcript, repainted while the remote session runs.
    */
   private remoteControl(sessionId: string): void {
+    if (this.engineOfSession(sessionId) === 'codex') {
+      void vscode.window.showInformationMessage(
+        vscode.l10n.t('Remote Control is a Claude Code feature; Codex conversations do not have it.'),
+      );
+      return;
+    }
     this.openSession(sessionId); // makes sure the session is open/loaded
     const entry = [...this.sessions].find(
       ([, s]) => s.sessionId === sessionId || s.resumeId === sessionId,
@@ -1380,7 +1541,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       cwd: this.workspaceCwd(),
     });
     term.show(false); // visible while the remote session is up — never a hidden terminal
-    term.sendText(`${this.claudeCmd()} --remote-control --resume ${sessionId}`);
+    term.sendText(`${this.cliCmd('claude')} --remote-control --resume ${sessionId}`);
     this.remoteTerms.set(tabId, term);
     this.remotePhase.set(tabId, 'connecting');
     this.post({ kind: 'remoteState', active: true, phase: 'connecting' }, tabId);
@@ -1539,9 +1700,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /** Loads a session's history into a specific tab and arms --resume. */
   private resumeInTab(tab: string, sessionId: string): void {
     const s = this.sessions.get(tab);
+    const engine = this.engineOfSession(sessionId);
+    if (s) this.pinEngine(s, engine);
     s?.resume(sessionId);
     if (s) this.restoreSessionModel(s, sessionId); // model/effort saved for this session
-    const items = loadTranscript(this.workspaceCwd(), sessionId);
+    const items = loadTranscript(this.workspaceCwd(), sessionId, this.transcriptDir(engine));
     const names = this.memory.get<Record<string, string>>('sessionNames', {});
     this.setTabTitle(tab, names[sessionId] || this.titleFromItems(items));
     this.post({ kind: 'history', items }, tab);
@@ -1600,7 +1763,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     map[id] = {
       model: s.modelOverride,
       effort: s.effortOverride,
-      allowAgents: s.allowAgentsOverride,
     };
     void this.memory.update('sessionModels', map);
   }
@@ -1612,7 +1774,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (!o) return;
     if (o.model) s.modelOverride = o.model;
     if (o.effort) s.effortOverride = o.effort;
-    if (typeof o.allowAgents === 'boolean') s.allowAgentsOverride = o.allowAgents;
   }
 
   /**
@@ -1626,10 +1787,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const id = s.sessionId ?? s.resumeId;
     if (!id) return;
     const cwd = this.workspaceCwd();
-    const users = loadTranscript(cwd, id).filter((i) => i.kind === 'user');
+    const dir = this.transcriptDir(s.engine());
+    const users = loadTranscript(cwd, id, dir).filter((i) => i.kind === 'user');
     const target = users[index];
     if (!target) return;
-    if (!truncateTranscriptAt(cwd, id, target.id)) {
+    if (!truncateTranscriptAt(cwd, id, target.id, dir)) {
       log(`rewind: prompt #${index} (uuid ${target.id}) not found in the transcript`);
       return;
     }
@@ -1808,11 +1970,19 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const prompt = `${DOC_PROMPT}\n\n--- REGISTRO DA CONVERSA ---\n\n${sourceMd}`;
     // The prompt goes through STDIN (not argv): the conversation can be long and blow the
     // command-line limit (Windows ~32k). `claude -p` with no arg reads stdin.
-    const args = ['-p', '--output-format', 'json'];
+    // On a Codex tab it is `codex exec -`: same idea, and only the final answer on stdout.
+    const codex = s.engine() === 'codex';
+    const args = codex
+      ? ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only']
+      : ['-p', '--output-format', 'json'];
     if (model && model !== 'default') args.push('--model', model);
-    if (effort && effort !== 'default') args.push('--effort', effort);
+    if (effort && effort !== 'default') {
+      args.push(...(codex ? ['-c', `model_reasoning_effort=${effort}`] : ['--effort', effort]));
+    }
+    if (codex) args.push('-');
     const useShell = process.platform === 'win32';
-    const exe = useShell && /\s/.test(this.claudePath()) ? `"${this.claudePath()}"` : this.claudePath();
+    const cli = this.claudePath(codex ? 'codex' : 'claude');
+    const exe = useShell && /\s/.test(cli) ? `"${cli}"` : cli;
 
     return Promise.resolve(vscode.window.withProgress<string | undefined>(
       { location: vscode.ProgressLocation.Notification, title: this.docProgressTitle(model, effort), cancellable: true },
@@ -1831,7 +2001,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           proc.on('error', (e) => { clearTimeout(killer); log(`generateDocAI spawn: ${String(e)}`); resolve(undefined); });
           proc.on('close', () => {
             clearTimeout(killer);
-            resolve(extractCliResult(out));
+            resolve(codex ? out.trim() || undefined : extractCliResult(out));
           });
         }),
     ));
@@ -2033,11 +2203,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.post({ kind: 'mentionResults', requestId, items: items.slice(0, 12) }, tabId);
   }
 
-  private notifyComplete(): void {
+  private notifyComplete(tabId: string): void {
     if (!this.cfg().get<boolean>('notifyOnComplete', true)) return;
     // Notifies when no chat panel is visible.
     for (const p of this.panels.values()) if (p.visible) return;
-    void vscode.window.showInformationMessage(vscode.l10n.t('Claude finished responding.'));
+    void vscode.window.showInformationMessage(vscode.l10n.t('{0} finished responding.', this.sessions.get(tabId)?.engine() === 'codex' ? 'Codex' : 'Claude'));
   }
 
   private renameSession(id: string, name: string): void {
@@ -2088,9 +2258,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
   private currentPermissionMode(): string {
     return this.active().permission();
-  }
-  private currentAllowAgents(): boolean {
-    return this.active().allowAgents();
   }
 
   private userName(): string {
@@ -2175,6 +2342,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   private sendConfig(): void {
+    const codex = this.active().engine() === 'codex' ? this.codexPicker(this.active()) : undefined;
     // The picker: 'default' (no --model flag) plus the account's catalogue, straight from
     // discovery. Nothing is hardcoded — see the header comment.
     const models = dedupe(['default', ...pickerIds([...this.discoveredModels.values()])]);
@@ -2199,7 +2367,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         defaultEffort: this.defaults.effort,
         permissionMode: this.currentPermissionMode(),
         permissionModes: PERMISSION_MODES,
-        allowAgents: this.currentAllowAgents(),
         showThinking: this.cfg().get<boolean>('showThinking', false),
         spellCheck: this.cfg().get<boolean>('spellCheck', false),
         expandToolCards: this.cfg().get<boolean>('expandToolCards', false),
@@ -2207,6 +2374,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         userName: this.userName(),
         voiceCorrect: this.cfg().get<boolean>('voiceCorrect', false),
         verbosity: this.cfg().get<string>('verbosity', 'verbose') || 'verbose',
+        ...codex,
       },
     });
   }
@@ -2374,39 +2542,53 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * The engine settings changed (default engine, a path, or the server).
-   *
-   * Only the tabs WITHOUT an override follow it — a tab that the user pinned to
-   * an engine stays on it. The ones that follow have to be stopped: their live
-   * process belongs to the old binary and would keep answering.
+   * A CLI path, the local engine's switch or its server changed. The live processes belong to the
+   * old binaries: they go, and the next message respawns each tab, resuming its conversation.
    */
   applyEngineChange(): void {
-    log(`default engine: ${engineLabel()} (${enginePath()})`);
     this.resolvedPaths.clear();
     // The switch went off: a tab pinned to Tootega would keep talking to the local server with
     // no way back (the picker is gone), so the pin is dropped and the tab falls to Claude.
     if (!tootegaEnabled()) {
       for (const s of this.sessions.values()) {
-        if (s.engineOverride === 'tootega') s.engineOverride = undefined;
+        if (s.engine() === 'tootega') s.setEngine('claude');
       }
     }
-    for (const s of this.sessions.values()) if (!s.engineOverride) s.stop();
+    for (const s of this.sessions.values()) s.stop();
     this.reportCliStatus();
     this.reportAuth();
     this.pushConfig();
   }
 
   /**
-   * `tootega.enableTodoTools` changed. It is an env var of the engine process, so it only
-   * reaches a live tab through a respawn: stopping is enough, the next message resumes the
-   * same conversation with the new environment (same path as a model switch).
+   * A setting that only reaches the engine at spawn changed (`enableTodoTools`, `allowAgents`).
+   * It gets to a live tab through a respawn: stopping is enough, the next message resumes the
+   * same conversation with the new value (same path as a model switch).
    */
-  applyTodoToolsChange(): void {
+  applySpawnSettingChange(): void {
     for (const s of this.sessions.values()) s.stop();
   }
 
+  /** The engine the Hub last reported on. */
+  private reportedEngine?: EngineId;
+
+  /** The Hub is about the active tab's agent: re-reports when a tab switch or a pick changes it. */
+  private reportEngineIfChanged(): void {
+    if (currentEngine() === this.reportedEngine) return;
+    this.reportCliStatus();
+    this.reportAuth();
+  }
+
+  /** Puts a tab on the agent that owns the conversation it is about to open. */
+  private pinEngine(s: Session, engine: EngineId): void {
+    s.setEngine(engine);
+    this.applyAccountLimits(s);
+  }
+
   /**
-   * Tab pinned to an engine.
+   * A pick in the panel's Agent combo. A conversation belongs to the agent that wrote it, so a
+   * tab that has one keeps it and the pick opens a new tab beside it — which is how two agents
+   * work at the same time. An empty tab just changes agent.
    *
    * Only ONE tab may be on Tootega at a time, and that is not a UI whim: the
    * local server answers one request at a time AND keeps a single KV cache, so
@@ -2438,10 +2620,21 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       }
     }
 
-    s.setEngine(engine);
+    if (s.engine() === engine) return;
+    rememberEngine(engine);
+    if (s.hasConversation() || s.busy) {
+      this.openNewTab(engine);
+      this.sendConfig();
+      return;
+    }
+    this.pinEngine(s, engine);
+    if (this.comboBaseline?.tab === tabId) this.comboBaseline = undefined;
+    this.pendingRestart = false; // nothing is running to restart
     log(`tab ${tabId}: engine ${engine}`);
-    this.reportCliStatus();
-    this.reportAuth();
+    this.postTabs();
+    this.post({ kind: 'stats', stats: s.snapshot() }, tabId);
+    this.reportEngineIfChanged();
+    if (this.panels.has(tabId)) this.primeCommands(tabId); // the `/` menu is the new agent's
     this.sendConfig();
   }
 
@@ -2472,6 +2665,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private timingScope(s: Session): { model: string; effort: string; verbosity: string } {
     const model = s.stats.snapshot().model || s.model() || 'default';
     let effort = s.effort() || 'default';
+    if (s.engine() === 'codex') {
+      if (effort === 'default') effort = this.codexPicker(s).defaultEffort ?? 'default';
+      return { model, effort, verbosity: this.cfg().get<string>('verbosity', 'verbose') || 'verbose' };
+    }
     if (effort === 'default') effort = this.cfg().get<string>('effort', 'default') || 'default';
     if (effort === 'default') effort = this.defaults.effort || 'default';
     const verbosity = this.cfg().get<string>('verbosity', 'verbose') || 'verbose';
@@ -2690,14 +2887,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         this.sendConfig();
         break;
       case 'setEngine':
-        this.setTabEngine(srcTab, m.engine === 'tootega' ? 'tootega' : 'claude');
-        break;
-      case 'setAllowAgents':
-        this.snapComboBaseline(srcTab);
-        srcSession().setAllowAgents(m.value);
-        this.saveSessionModel(srcSession()); // persiste por contexto
-        this.pendingRestart = true;
-        this.sendConfig();
+        this.setTabEngine(srcTab, toEngineId(m.engine));
         break;
       case 'renameSession':
         this.renameSession(m.sessionId, m.name);
@@ -2718,7 +2908,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         // Confirmation already done in the webview (elegant modal). Detaches the live tab
         // (releases the handle / prevents recreation) and then deletes the transcript.
         this.detachLiveSessions(m.sessionId);
-        deleteSession(this.workspaceCwd(), m.sessionId);
+        if (deleteSession(this.workspaceCwd(), m.sessionId, this.codexDir())) this.deleteFromCodex([m.sessionId]);
+        else deleteSession(this.workspaceCwd(), m.sessionId);
         this.sendSessions();
         break;
       case 'deleteAllSessions':
@@ -2726,6 +2917,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         // deleting — otherwise the open session holds/recreates its .jsonl and it reappears.
         this.detachLiveSessions(undefined, true);
         deleteAllSessions(this.workspaceCwd());
+        {
+          const ids = listSessions(this.workspaceCwd(), Infinity, this.codexDir()).map((s) => s.id);
+          deleteAllSessions(this.workspaceCwd(), this.codexDir());
+          this.deleteFromCodex(ids);
+        }
         this.sendSessions();
         break;
       case 'newTab':
@@ -2994,49 +3190,48 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   // Resolved path per engine: with tabs on different engines, both binaries
   // have to be findable at the same time.
   private resolvedPaths = new Map<EngineId, string>();
-  private cliAvailable = false;
   private pathFixed = false; // already tried adding ~/.local/bin to the user's PATH
 
-  /** Caminho efetivo do CLI (resolvido) — usado p/ spawn/pesquisa/install.
-   *
-   *  Segue o motor escolhido: com `tootega.engine = "tootega"` isto aponta para
-   *  o agente local, e é o único ponto que precisa saber disso — tudo o que
-   *  gera processo passa por aqui. */
-  private claudePath(engine: EngineId = currentEngine()): string {
+  /** Caminho efetivo do CLI de um motor (resolvido) — usado p/ spawn/pesquisa/install. */
+  private claudePath(engine: EngineId = 'claude'): string {
     return this.resolvedPaths.get(engine) ?? enginePath(engine);
   }
 
-  /** Comando p/ rodar o claude num TERMINAL (PATH ou ~/.local/bin fora do PATH).
+  /** Comando p/ rodar o CLI de um motor num TERMINAL (PATH ou ~/.local/bin fora do PATH).
    *  Without spaces: runs directly (PowerShell and cmd). With spaces: uses the call operator. */
-  private claudeCmd(): string {
-    const exe = this.claudePath();
+  private cliCmd(engine: EngineId): string {
+    const exe = this.claudePath(engine);
     if (!/\s/.test(exe)) return exe;
     return process.platform === 'win32' ? `& "${exe}"` : `"${exe}"`;
   }
 
+  /** Status of the CLI of every agent in use: each panel shows its own tab's, the Hub the active. */
   private reportCliStatus(): void {
-    const engine = currentEngine();
+    this.reportedEngine = currentEngine();
+    const inUse = new Set<EngineId>([this.reportedEngine]);
+    for (const s of this.sessions.values()) inUse.add(s.engine());
+    for (const engine of inUse) this.reportCli(engine);
+  }
+
+  private reportCli(engine: EngineId): void {
     const r = CliProcessManager.resolve(enginePath(engine), engine);
     if (r.ok) this.resolvedPaths.set(engine, r.path);
     else this.resolvedPaths.delete(engine);
-    this.cliAvailable = r.ok;
     const cockpitVersion = this.cockpitVersion();
-    this.post({ kind: 'cliStatus', available: r.ok, version: r.version, error: r.error, cockpitVersion });
+    this.post({ kind: 'cliStatus', engine, available: r.ok, version: r.version, error: r.error, cockpitVersion });
     if (r.ok) {
-      log(`${engineLabel()} detected: ${r.version} @ ${r.path}`);
-      // Both are Claude-specific: the npm package and the native installer's
-      // directory. The local agent ships with the engine and has neither.
-      if (engineCaps().account) {
-        this.ensureLocalBinOnPath(r.path); // native installer: makes sure ~/.local/bin is in the user's PATH
-        // Latest version (npm) in the background → repost with `latest` to flag it as outdated.
-        void getLatestCliVersion().then((latest) => {
-          if (latest) {
-            this.post({ kind: 'cliStatus', available: true, version: r.version, latest, cockpitVersion });
-          }
-        });
-      }
+      log(`${engineLabel(engine)} detected: ${r.version} @ ${r.path}`);
+      if (engine === 'tootega') return; // ships with its engine: no npm package to compare with
+      if (engine === 'claude') this.ensureLocalBinOnPath(r.path); // native installer: ~/.local/bin in the user's PATH
+      else void this.discoverCodexModels();
+      // Latest version (npm) in the background → repost with `latest` to flag it as outdated.
+      void getLatestCliVersion(engine === 'codex' ? CODEX_PKG : CLAUDE_PKG).then((latest) => {
+        if (latest) {
+          this.post({ kind: 'cliStatus', engine, available: true, version: r.version, latest, cockpitVersion });
+        }
+      });
     } else {
-      log(`${engineLabel()} not found: ${r.error}`);
+      log(`${engineLabel(engine)} not found: ${r.error}`);
     }
   }
 
@@ -3070,9 +3265,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Runs `claude update` in a visible terminal (the user follows the progress). */
   private updateCli(): void {
+    if (currentEngine() === 'codex') {
+      const term = vscode.window.createTerminal('Codex CLI · update');
+      term.show();
+      term.sendText(CODEX_INSTALL_CMD);
+      return;
+    }
     const term = vscode.window.createTerminal('Claude Update');
     term.show();
-    term.sendText(`${this.claudeCmd()} update`);
+    term.sendText(`${this.cliCmd('claude')} update`);
   }
 
   /** This extension's version (read from the bundle's package.json). */
@@ -3087,6 +3288,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** On activation: when the CLI is missing, it asks (with consent) and installs. */
   async promptInstallIfMissing(): Promise<void> {
+    if (defaultEngine() !== 'claude') return; // this window works on another agent: its tab says what is missing
     const path = this.cfg().get<string>('claudePath', 'claude');
     if (CliProcessManager.detect(path).ok) return;
     const install = vscode.l10n.t('Install');
@@ -3106,6 +3308,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Instala o Claude Code CLI globalmente num terminal integrado (guiado). */
   private installCli(): void {
+    if (currentEngine() === 'codex') {
+      const term = vscode.window.createTerminal('Codex CLI · install');
+      term.show();
+      term.sendText(CODEX_INSTALL_CMD);
+      void vscode.window.showInformationMessage(
+        vscode.l10n.t('Installing Codex CLI… it will be detected automatically when ready. Then use Sign in.'),
+      );
+      this.pollForCli();
+      return;
+    }
     const term = vscode.window.createTerminal('Claude Code · install');
     term.show();
     // Official NATIVE installer: it doesn't depend on Node/npm (solves the "npm not
@@ -3123,16 +3335,17 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** After installing: re-probes the CLI (including ~/.local/bin) until it is found; then refreshes. */
   private pollForCli(): void {
+    const engine = currentEngine();
     let tries = 0;
     const iv = setInterval(() => {
       tries++;
-      const r = CliProcessManager.resolve(enginePath(), currentEngine());
+      const r = CliProcessManager.resolve(enginePath(engine), engine);
       if (r.ok || tries > 60) {
         clearInterval(iv);
         if (r.ok) {
           this.reportCliStatus(); // validates + restores version/latest in the Cockpit
           void vscode.window.showInformationMessage(
-            vscode.l10n.t('Claude Code CLI detected: {0}', r.version ?? ''),
+            vscode.l10n.t('{0} detected: {1}', engineLabel(engine), r.version ?? ''),
           );
         }
       }
@@ -3145,9 +3358,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    * to open the REPL or type /login. The Cockpit never touches credentials.
    */
   loginCli(): void {
-    const term = vscode.window.createTerminal('Claude Code · login');
+    const codex = currentEngine() === 'codex';
+    const term = vscode.window.createTerminal(codex ? 'Codex CLI · login' : 'Claude Code · login');
     term.show();
-    term.sendText(`${this.claudeCmd()} auth login`); // abre OAuth no browser; --console p/ API billing
+    // `codex login` replaces a login that expired, too — no sign-out needed first.
+    term.sendText(codex ? `${this.cliCmd('codex')} login` : `${this.cliCmd('claude')} auth login`); // abre OAuth no browser; --console p/ API billing
     void vscode.window.showInformationMessage(
       vscode.l10n.t('Signing in via your browser. Approve the request, then click "Re-check".'),
     );
@@ -3156,9 +3371,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Native CLI logout (`claude auth logout`) in a terminal. The Cockpit never touches credentials. */
   logoutCli(): void {
-    const term = vscode.window.createTerminal('Claude Code · logout');
+    const codex = currentEngine() === 'codex';
+    const term = vscode.window.createTerminal(codex ? 'Codex CLI · logout' : 'Claude Code · logout');
     term.show();
-    term.sendText(`${this.claudeCmd()} auth logout`);
+    term.sendText(codex ? `${this.cliCmd('codex')} logout` : `${this.cliCmd('claude')} auth logout`);
     void vscode.window.showInformationMessage(
       vscode.l10n.t('Signing out in the terminal. Use Sign in when you want to log back in.'),
     );
@@ -3169,18 +3385,30 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   reportAuth(): void {
     // The local engine has no account: it is always "logged in", and saying so
     // keeps the Sign in button out of the way.
-    if (!engineCaps().account) {
-      this.post({ kind: 'auth', loggedIn: true });
+    const engine = currentEngine();
+    if (!engineCaps(engine).account) {
+      this.post({ kind: 'auth', engine, loggedIn: true });
+      return;
+    }
+    if (engine === 'codex') {
+      // No answer = not installed (or broken): the CLI status already says so.
+      void this.askCodex('account').then((a) => {
+        if (a) this.post({ kind: 'auth', engine, loggedIn: a.loggedIn });
+      });
       return;
     }
     resetAccountKey(); // login/logout may have changed the account → re-resolve the dictionary
-    void resolveAccountKey(this.claudePath());
-    void fetchAuthStatus(this.claudePath()).then((a) => this.post({ kind: 'auth', loggedIn: a.loggedIn }));
+    void resolveAccountKey(this.claudePath('claude'));
+    void fetchAuthStatus(this.claudePath('claude')).then((a) =>
+      this.post({ kind: 'auth', engine, loggedIn: a.loggedIn }),
+    );
   }
 
   /** Re-checa o login algumas vezes (o fluxo de login/logout roda no terminal). */
   private scheduleAuthRefresh(): void {
-    for (const ms of [3000, 8000, 15000]) setTimeout(() => this.reportAuth(), ms);
+    for (const ms of [3000, 8000, 15000, 40000]) setTimeout(() => this.reportAuth(), ms);
+    // A sign-in can change the models the account has.
+    if (currentEngine() === 'codex') setTimeout(() => void this.discoverCodexModels(true), 40000);
   }
 
   // ---- util ----

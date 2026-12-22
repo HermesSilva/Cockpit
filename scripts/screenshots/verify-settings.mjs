@@ -21,8 +21,7 @@ const cfg = pkg.contributes.configuration;
 const props = Array.isArray(cfg) ? Object.assign({}, ...cfg.map((c) => c.properties)) : cfg.properties;
 const nl = (s) => { const m = /^%(.+)%$/.exec(s || ''); return m ? (nls[m[1]] ?? s) : (s || ''); };
 const SECTIONS = [
-  ['engine', 'server', ['tootegaEnabled', 'engine', 'claudePath', 'tootegaPath', 'tootegaServer']],
-  ['session', 'rocket', ['model', 'effort', 'permissionMode', 'allowAgents', 'enableTodoTools', 'autoResumeLastSession', 'autosave']],
+  ['session', 'rocket', ['model', 'effort', 'codexModel', 'codexEffort', 'permissionMode', 'allowAgents', 'enableTodoTools', 'autoResumeLastSession', 'autosave']],
   ['interface', 'layout', ['language', 'userName', 'verbosity', 'showThinking', 'expandToolCards', 'spellCheck', 'notifyOnComplete']],
   ['contextGuard', 'shield', ['contextGuard.enabled', 'contextGuard.threshold']],
   ['voice', 'mic', ['voiceLanguage', 'voiceCorrect', 'internalModel', 'ffmpegPath']],

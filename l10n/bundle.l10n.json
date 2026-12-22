@@ -3,7 +3,7 @@
   "Started a new session.": "Started a new session.",
   "Agent interrupted.": "Agent interrupted.",
   "File not found: {0}": "File not found: {0}",
-  "Claude finished responding.": "Claude finished responding.",
+  "{0} finished responding.": "{0} finished responding.",
   "Real usage tracking enabled. Run an interactive `claude` session once to populate it.": "Real usage tracking enabled. Run an interactive `claude` session once to populate it.",
   "Real usage tracking disabled.": "Real usage tracking disabled.",
   "Real usage tracking is Windows-only for now.": "Real usage tracking is Windows-only for now.",
@@ -13,7 +13,14 @@
   "Accent fix installed. New PowerShell tool calls will return UTF-8 output.": "Accent fix installed. New PowerShell tool calls will return UTF-8 output.",
   "Accent fix removed.": "Accent fix removed.",
   "Nothing to install: shells on this platform already output UTF-8.": "Nothing to install: shells on this platform already output UTF-8.",
-  "Claude process exited unexpectedly (code {0}) before finishing the turn. Send again to continue.": "Claude process exited unexpectedly (code {0}) before finishing the turn. Send again to continue.",
   "Connection was unstable — the turn may be incomplete. Send again if needed.{0}": "Connection was unstable — the turn may be incomplete. Send again if needed.{0}",
-  "The turn ended with an error.{0}": "The turn ended with an error.{0}"
+  "The turn ended with an error.{0}": "The turn ended with an error.{0}",
+  "Failed · exit {0}": "Failed · exit {0}",
+  "Failed": "Failed",
+  "Stopped": "Stopped",
+  "Done": "Done",
+  "{0} exited unexpectedly (code {1}) before finishing the turn. Send again to continue.": "{0} exited unexpectedly (code {1}) before finishing the turn. Send again to continue.",
+  "{0} detected: {1}": "{0} detected: {1}",
+  "Installing Codex CLI… it will be detected automatically when ready. Then use Sign in.": "Installing Codex CLI… it will be detected automatically when ready. Then use Sign in.",
+  "Remote Control is a Claude Code feature; Codex conversations do not have it.": "Remote Control is a Claude Code feature; Codex conversations do not have it."
 }

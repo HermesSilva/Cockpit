@@ -503,17 +503,6 @@ body {
 }
 /* The checkbox keeps its label beside it: a title above a lone checkbox would
    read as a section header, not as its name. */
-.ctrl-check {
-  cursor: pointer;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
-  padding-bottom: 3px;
-}
-.ctrl-check input {
-  margin: 0;
-  cursor: pointer;
-}
 .ctrl-select {
   background: var(--vscode-dropdown-background);
   color: var(--vscode-dropdown-foreground);
@@ -4298,6 +4287,17 @@ body {
   font-variant-numeric: tabular-nums;
   /* Âmbar discreto */
   color: color-mix(in srgb, var(--vscode-charts-yellow, #d2a25c) 70%, var(--vscode-descriptionForeground, #999));
+}
+
+/* Which agent owns the conversation. Claude's cards carry no mark: it is the default. */
+.ctx-card-agent {
+  margin-right: 5px;
+  padding: 0 5px;
+  border-radius: 7px;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--vscode-badge-foreground, #fff);
+  background: var(--vscode-badge-background, #4d4d4d);
 }
 
 /* Pasta do contexto como link (abre no gerenciador de arquivos) */

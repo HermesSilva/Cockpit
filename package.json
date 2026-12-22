@@ -3,7 +3,7 @@
   "displayName": "Tootega Cockpit for Claude Code",
   "description": "%ext.description%",
   "icon": "media/icon.png",
-  "version": "1.0.280",
+  "version": "1.0.290",
   "publisher": "HermesSilva",
   "license": "MIT",
   "author": {
@@ -201,23 +201,15 @@
           "default": false,
           "description": "%cfg.tootegaEnabled%"
         },
-        "tootega.engine": {
-          "type": "string",
-          "enum": [
-            "claude",
-            "tootega"
-          ],
-          "enumDescriptions": [
-            "%cfg.engine.claude%",
-            "%cfg.engine.tootega%"
-          ],
-          "default": "claude",
-          "description": "%cfg.engine%"
-        },
         "tootega.claudePath": {
           "type": "string",
           "default": "claude",
           "description": "%cfg.claudePath%"
+        },
+        "tootega.codexPath": {
+          "type": "string",
+          "default": "codex",
+          "description": "%cfg.codexPath%"
         },
         "tootega.tootegaPath": {
           "type": "string",
@@ -264,6 +256,25 @@
           ],
           "default": "default",
           "description": "%cfg.effort%"
+        },
+        "tootega.codexModel": {
+          "type": "string",
+          "default": "default",
+          "description": "%cfg.codexModel%"
+        },
+        "tootega.codexEffort": {
+          "type": "string",
+          "enum": [
+            "default",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ],
+          "default": "default",
+          "description": "%cfg.codexEffort%"
         },
         "tootega.autoResumeLastSession": {
           "type": "boolean",

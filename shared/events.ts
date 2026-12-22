@@ -52,8 +52,9 @@ export interface SystemInitEvent {
   // carrying the server name plus a message under one of several possible keys.
   mcp_server_errors?: Array<string | { name?: string; server?: string; error?: string; message?: string }>;
   permissionMode?: string;
-  /** Real context window, when the engine knows it (Tootega reports the
-   *  server's `--ctx`; the Claude CLI does not send this). */
+  /** Real context window, when the engine knows it (Tootega reports the server's `--ctx`; the
+   *  Claude CLI does not send this). The Codex bridge learns it after the init and sends it
+   *  in a `system` event of its own, subtype `context_window`. */
   context_window?: number;
 }
 

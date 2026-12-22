@@ -11,12 +11,17 @@ import type { EngineId } from './Engine';
 import type { ClaudeEvent } from '../../shared/events';
 
 export interface CliOptions {
+  /** The engine's executable: `claude`, `agent.exe`, or the `codex` CLI the bridge drives. */
   claudePath: string;
   cwd: string;
   /** Which engine the binary is. Decides the argument list. Default: claude. */
   engine?: EngineId;
   /** `host:port` of the tootega engine server (tootega engine only). */
   server?: string;
+  /** Codex only: the bundled `codex-bridge.js`, which is what actually gets spawned. */
+  bridgePath?: string;
+  /** Codex only: where the bridge writes the conversation. */
+  transcriptDir?: string;
   model?: string;
   effort?: string;
   permissionMode?: string;
@@ -117,9 +122,11 @@ export class CliProcessManager extends EventEmitter {
     engine: EngineId = 'claude',
   ): { path: string; ok: boolean; version?: string; error?: string } {
     // `~/.local/bin` is where the Claude native installer puts things; probing
-    // it for the tootega agent would only report the wrong binary as "found".
+    // it for another engine would only report the wrong binary as "found".
     const candidates =
-      engine === 'tootega' ? [configured] : [configured, ...nativeCandidates()];
+      engine === 'tootega'
+        ? [configured]
+        : [configured, ...(engine === 'codex' ? codexCandidates() : nativeCandidates())];
     let last: { path: string; ok: boolean; version?: string; error?: string } = {
       path: configured,
       ok: false,
@@ -180,10 +187,50 @@ export class CliProcessManager extends EventEmitter {
     return args;
   }
 
+  /**
+   * Arguments for the Codex bridge (`node codex-bridge.js …`).
+   *
+   * The bridge takes the settings in the Cockpit's own terms (the permission mode as the
+   * dropdown names it) and maps them itself, so both hosts behave the same. Codex has no
+   * listing levels for a skill, only on and off: the intermediate overrides are not sent.
+   */
+  private codexArgs(): string[] {
+    const args = [this.opts.bridgePath ?? '', '--codex', this.opts.claudePath, '--cwd', this.opts.cwd];
+    if (this.opts.permissionMode) args.push('--mode', this.opts.permissionMode);
+    if (this.opts.model) args.push('--model', this.opts.model);
+    if (this.opts.effort) args.push('--effort', this.opts.effort);
+    if (this.opts.resumeSessionId) args.push('--resume', this.opts.resumeSessionId);
+    if (this.opts.transcriptDir) args.push('--transcript-dir', this.opts.transcriptDir);
+    if (!this.opts.disallowedTools?.length) args.push('--agents');
+    const off = Object.entries(this.opts.skillOverrides ?? {}).filter(([, v]) => v === 'off');
+    if (off.length) args.push('--skills-off', off.map(([name]) => name).join(','));
+    const appended = this.appendedPrompt();
+    const file = appended ? this.writeTempFile('prompt', appended) : undefined;
+    if (file) args.push('--instructions-file', file);
+    return args;
+  }
+
   /** Starts the process. Idempotent: does nothing when already running. */
   start(): void {
     if (this.proc) return;
-    this.spawnWith(this.opts.engine === 'tootega' ? this.tootegaArgs() : this.claudeArgs());
+    this.spawnWith(
+      this.opts.engine === 'tootega'
+        ? this.tootegaArgs()
+        : this.opts.engine === 'codex'
+          ? this.codexArgs()
+          : this.claudeArgs(),
+    );
+  }
+
+  /** Everything the settings inject into the system prompt, as one text (empty = nothing). */
+  private appendedPrompt(): string {
+    return [
+      this.opts.quietPrompt ?? '',
+      this.opts.askLanguage ? askLanguagePrompt(this.opts.askLanguage) : '',
+      this.opts.extraSystemPrompt ?? '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   /**
@@ -221,13 +268,7 @@ export class CliProcessManager extends EventEmitter {
     //
     // A diretiva quiet vem PRIMEIRO de propósito: é uma regra sobre a forma de TODA
     // resposta, e uma regra de forma lida depois do conteúdo perde para ele.
-    const appended = [
-      this.opts.quietPrompt ?? '',
-      this.opts.askLanguage ? askLanguagePrompt(this.opts.askLanguage) : '',
-      this.opts.extraSystemPrompt ?? '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    const appended = this.appendedPrompt();
     if (appended) {
       // Texto do usuário passa por ARQUIVO: com shell:true no Windows, um argumento
       // multi-linha com `|`, `$` ou crase é mastigado pelo cmd.exe e chega vazio ao
@@ -262,34 +303,43 @@ export class CliProcessManager extends EventEmitter {
    * (`tootega.enableTodoTools`): the CLI dropped them on purpose for the newer models.
    */
   private engineEnv(): NodeJS.ProcessEnv {
+    // The bridge runs on VS Code's own Node (the Electron binary in Node mode), whatever node
+    // is — or is not — on PATH. None of the Claude variables below mean anything to Codex.
+    if (this.opts.engine === 'codex') return { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
     const env: NodeJS.ProcessEnv = { ...process.env, MAX_THINKING_TOKENS: '0' };
     if (this.opts.permissionMode === 'auto') env.CLAUDE_CODE_ENABLE_AUTO_MODE = '1';
     if (this.opts.enableTodoTools) env.CLAUDE_CODE_ENABLE_TODO_TOOLS = '1';
     return env;
   }
 
-  /** Spawns the engine binary and wires the streams. Shared by both engines. */
+  /** Spawns the engine binary and wires the streams. Shared by every engine. */
   private spawnWith(args: string[]): void {
-    const useShell = process.platform === 'win32';
+    // The bridge is spawned on VS Code's Node directly: a real executable needs no shell, and
+    // without one a path with spaces reaches the bridge intact.
+    const codex = this.opts.engine === 'codex';
+    const useShell = process.platform === 'win32' && !codex;
+    const exe = codex ? process.execPath : this.opts.claudePath;
     // The exact command line, always — not behind the debug flag.
     //
     // `CLI exited (1)` on its own says nothing: it does not say which binary,
     // with which arguments, from which directory, nor what the process printed
     // before dying. Reproducing the failure by hand needs all four, and this
     // line is the difference between "paste it in a terminal" and "guess".
-    log(`spawn [${this.opts.engine ?? 'claude'}] ${this.opts.claudePath} ${args.join(' ')}`);
+    log(`spawn [${this.opts.engine ?? 'claude'}] ${exe} ${args.join(' ')}`);
     log(`  cwd=${this.opts.cwd}`);
     this.lastStderr = [];
     const env = this.engineEnv();
-    const proc = spawn(shellSafe(this.opts.claudePath, useShell), args, {
+    const proc = spawn(shellSafe(exe, useShell), args, {
       cwd: this.opts.cwd,
       env,
       shell: useShell, // resolve 'claude.cmd' no Windows e evita EINVAL no Node 22+
       // Outside Windows, gives `claude` its own process GROUP (detached) so the
       // WHOLE TREE (claude + subagents) can be ended via kill(-pid) in stop().
       // Without this, a SIGTERM to the leader alone left orphan grandchildren. On Windows
-      // shell:true makes `proc` the cmd.exe → there we use taskkill /T.
-      detached: !useShell,
+      // shell:true makes `proc` the cmd.exe → there we use taskkill /T. Keyed on the platform
+      // and not on the shell: a detached process on Windows gets a console window of its own.
+      detached: process.platform !== 'win32',
+      windowsHide: true,
     }) as ChildProcessWithoutNullStreams;
 
     proc.stdout.setEncoding('utf8');
@@ -559,6 +609,12 @@ function nativeCandidates(): string[] {
   return process.platform === 'win32'
     ? [path.join(bin, 'claude.exe'), path.join(bin, 'claude.cmd'), path.join(bin, 'claude')]
     : [path.join(bin, 'claude')];
+}
+
+/** Where npm puts a global `codex` when its folder is not on this process's PATH. */
+function codexCandidates(): string[] {
+  if (process.platform !== 'win32') return ['/usr/local/bin/codex', '/opt/homebrew/bin/codex'];
+  return process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm', 'codex.cmd')] : [];
 }
 
 function safeExists(p: string): boolean {

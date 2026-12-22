@@ -6,6 +6,35 @@ and the project adopts semantic versioning.
 
 ## [Unreleased]
 
+## [1.0.290] - 2026-12-22
+
+### Added
+- Open Cockpit settings from the status bar and choose User or Workspace scope.
+- Follow Claude Code background commands in a separate read-only terminal for each task.
+- Hover over a Codex model’s context size to compare its default and maximum usable windows.
+  The context bar reflects the active session. Cache reads accumulate across requests.
+- **Codex CLI as a second agent.** The new **Agent** picker, left of Model, chooses Claude Code or
+  Codex per tab, so tabs on different agents work side by side. Picking the other agent in a tab
+  that already has a conversation opens it in a new tab; an empty tab just switches. A Codex tab
+  has streaming text and reasoning, tool cards with diffs, approvals (once, always, deny with
+  feedback), questions, plan mode, messages sent mid-turn, images, `/compact` and the context
+  guard, skills, MCP, account limits, rewind, resume, subagents and the AI export.
+- **Codex is checked when picked.** The top of the Hub always names the CLI in use with its
+  version, or says it is not installed or not signed in, with the button that fixes it. The tab
+  shows the matching banner. Install and Update use npm; Sign in runs `codex login`.
+- **Saved contexts of both agents in one list.** Codex ones carry a badge; opening a context puts
+  the tab on the agent that wrote it.
+- **Settings** `codexPath`, `codexModel` and `codexEffort`.
+
+### Changed
+- **The *Agents & workflows* checkbox left the panel.** Subagents and workflows are now only a
+  setting (`tootega.allowAgents`, Session defaults), off by default, for both agents. A tab that
+  had it switched on by the checkbox follows the setting.
+- **The Engine page left Settings.** The CLI paths and the local Tootega engine moved to Advanced.
+
+### Removed
+- **`tootega.engine`.** The agent is chosen in the panel only; new tabs start on the last pick.
+
 ## [1.0.280] - 2026-11-27
 
 ### Changed

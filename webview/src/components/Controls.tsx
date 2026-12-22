@@ -13,7 +13,6 @@ interface Props {
   onRemoveModel: (model: string) => void;
   onEffort: (effort: string) => void;
   onPermission: (mode: string) => void;
-  onAllowAgents: (value: boolean) => void;
   onEngine: (engine: string) => void;
 }
 
@@ -25,7 +24,6 @@ export function Controls({
   onRemoveModel,
   onEffort,
   onPermission,
-  onAllowAgents,
   onEngine,
 }: Props) {
   const [customMode, setCustomMode] = useState(false);
@@ -56,9 +54,8 @@ export function Controls({
 
   return (
     <div className="controls">
-      {/* Engine first: it decides WHO answers, and the model list only makes sense inside the
-          engine that offers it. Only rendered when there IS a choice — with `tootega.tootegaEnabled`
-          off the host offers Claude alone, and a one-option combo is just noise. */}
+      {/* Agent first: it decides WHO answers, and the model, effort and mode lists only make sense
+          inside the agent that offers them. */}
       {(config.engines?.length ?? 1) > 1 && (
         <Tooltip className="tt-block" title={t('controls.engine')} text={t('tip.ctrl.engine')}>
           <label className="ctrl">
@@ -125,22 +122,11 @@ export function Controls({
         </label>
       </Tooltip>
 
-      <Tooltip className="tt-block" title={t('controls.agents')} text={t('tip.ctrl.agents')}>
-        <label className="ctrl ctrl-check">
-          <input
-            type="checkbox"
-            checked={config.allowAgents}
-            onChange={(e) => onAllowAgents(e.target.checked)}
-          />
-          <span className="ctrl-label">{t('controls.agents')}</span>
-        </label>
-      </Tooltip>
-
       {customMode && (
         <div className="ctrl-custom">
           <input
             className="ctrl-input"
-            placeholder="claude-…"
+            placeholder={config.engine === 'codex' ? 'gpt-…' : 'claude-…'}
             value={customText}
             autoFocus
             onChange={(e) => setCustomText(e.target.value)}
@@ -244,7 +230,7 @@ function ModelSelect({
             <span>{t('controls.price')}</span>
           </div>
           {rows.map((m) => {
-            const md = meta?.[m];
+            const md = meta?.[m === 'default' && defaultFor ? defaultFor : m];
             const canRemove = m !== 'default' && m !== CUSTOM && !md?.label;
             return (
               <div key={m} className={`ctrl-modelsel-row-wrap${m === value ? ' sel' : ''}`}>
@@ -256,7 +242,8 @@ function ModelSelect({
                   onClick={() => pick(m)}
                 >
                   <span className="c-model">{modelLabel(m, t, defaultFor, meta)}</span>
-                  <span className="c-ctx">
+                  <span className="c-ctx" title={md?.maxContextTokens && md.contextTokens
+                    ? t('controls.contextRange', md.contextTokens, md.maxContextTokens) : undefined}>
                     {md?.contextTokens ? formatContext(md.contextTokens) : '—'}
                   </span>
                   <span className="c-price" title={priceTitle(md)}>

@@ -1,9 +1,11 @@
 import type { Translator } from '../i18n';
 
 const DOCS_URL = 'https://docs.claude.com/en/docs/claude-code/overview';
+const CODEX_DOCS_URL = 'https://developers.openai.com/codex/cli';
 
 interface Props {
   t: Translator;
+  engine?: string;
   mode: 'missing' | 'login';
   error?: string;
   onInstall: () => void;
@@ -13,7 +15,7 @@ interface Props {
 }
 
 // Prerequisite banner: CLI missing (install) or not authenticated (login).
-export function CliMissing({ t, mode, error, onInstall, onLogin, onRecheck, onDocs }: Props) {
+export function CliMissing({ t, engine, mode, error, onInstall, onLogin, onRecheck, onDocs }: Props) {
   const login = mode === 'login';
   return (
     <div className="cli-missing">
@@ -38,7 +40,7 @@ export function CliMissing({ t, mode, error, onInstall, onLogin, onRecheck, onDo
         <button type="button" className="btn" onClick={onRecheck}>
           {t('cli.recheck')}
         </button>
-        <button type="button" className="btn" onClick={() => onDocs(DOCS_URL)}>
+        <button type="button" className="btn" onClick={() => onDocs(engine === 'codex' ? CODEX_DOCS_URL : DOCS_URL)}>
           {t('cli.docs')}
         </button>
       </div>

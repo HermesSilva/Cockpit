@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>See everything Claude Code does. Approve what matters. Know what it costs.</b><br>
-  A full interface for the Claude Code CLI — streaming timeline, real diffs, live cost and cache,
+  A full interface for Claude Code and Codex CLI with a streaming timeline, diffs and cache statistics,
   native to VS Code.
 </p>
 
@@ -793,12 +793,26 @@ context, and **never** write or log credentials.
   `/config` shows up without reloading the window), or the default observed in the `init` of a
   session with no per-tab override.
 - **Effort** is a fixed CLI enum: `low / medium / high / xhigh / max`.
-- **Engine** — `tootega.tootegaEnabled` is the master switch for the local **Tootega Code**
-  engine, **off by default**. Off, the Cockpit runs on Claude Code alone: nothing spawns
-  `agent.exe`, `tootega.engine` is ignored and the Engine combo is not rendered (the host
-  offers a single engine, and a one-option picker is noise). On, the combo returns and each tab
-  can be pinned — N Claude tabs plus one Tootega tab, which needs the TootegaEngine server up
-  (`serve.cmd`; `tootega.tootegaServer` says where).
+- **Agent** — **Claude Code** or OpenAI's **Codex CLI**, chosen per tab in the **Agent** combo, left
+  of Model (the only place). Tabs on different agents run side by side; a tab that already has a
+  conversation keeps it, and the other agent opens in a new tab. The Hub follows the active tab:
+  its header names that CLI, checks installation, version and sign-in, and Usage, MCP and Skills
+  are that agent's. Codex needs `npm i -g @openai/codex` (0.179.0 or later; `tootega.codexPath`
+  when it is not on `PATH`) and a ChatGPT account or API key. Its defaults are
+  `tootega.codexModel` and `tootega.codexEffort`.
+  Hover over the context size in the model list to see the default and maximum usable windows
+  when Codex reports both. The bar tracks the active window. Cache reads accumulate across calls.
+  Claude Code background commands stream to individual read-only terminals.
+
+  What differs on a Codex tab: cost shows as zero (Codex reports none, and Claude's price table
+  would be wrong), there is no cache-life meter, no Remote Control, and a skill is only on or off.
+  Permission modes map to Codex's own: *Manual* asks for everything Codex does not trust, *Accept
+  edits* accepts edits inside the workspace, *Auto* uses Codex's reviewer, *Bypass* runs with full
+  access. Only conversations started in the Cockpit are listed.
+- **Subagents and workflows** — `tootega.allowAgents`, off by default, for both agents.
+- **Local engine** — `tootega.tootegaEnabled` (off by default) adds **Tootega Code** to the Agent
+  combo. One tab at a time; it needs the TootegaEngine server up (`serve.cmd`;
+  `tootega.tootegaServer` says where).
 
 ---
 

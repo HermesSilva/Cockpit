@@ -70,7 +70,21 @@ O mesmo card já ficou preso de verdade, duas vezes, e ambas estão no CHANGELOG
 Ou seja: a máquina de estado foi endurecida duas vezes e hoje está correta — o que sobrou é
 que **o card não prova que está correta**. Ele pede confiança sem oferecer evidência.
 
-## Correção proposta (não aplicada)
+## Implementado (2026-11-30)
+
+Os itens 1 e 2 abaixo, e a "ver saída" do item 3, entraram nos dois Cockpits:
+
+- `BackgroundTask.startedAt` vem do `written_at` do `task_started` (hora do engine).
+- A mensagem `bgOutput` traz a saída ao vivo. O host lê o `.output` cujo caminho o CLI informa
+  no `tool_result` do lançamento (`Output is being written to: …`) e repete em
+  `task_notification.output_file` (`src/session/BgOutputTail.ts` / `Session/BgOutputTail.cs`).
+- O card (`webview/src/components/BgTasks.tsx`) abre o console sozinho e mostra o tempo
+  decorrido e o veredito. Ele fecha 6 s depois do fim, mas não fecha enquanto o ponteiro ou o
+  foco estiverem nele.
+
+Ficou fora a ação "encerrar" (`TaskStop`).
+
+## Correção proposta (original)
 
 1. `BackgroundTask` ganha `startedAt: number` (epoch ms), preenchido em `addBgTask` /
    `syncBgTasks` (`src/session/Session.ts:497` e `:515`).

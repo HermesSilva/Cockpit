@@ -38,22 +38,13 @@ interface Section {
 // here falls into "advanced" automatically.
 const SECTIONS: Omit<Section, 'title' | 'subtitle'>[] = [
   {
-    id: 'engine',
-    icon: 'server',
-    keys: [
-      'tootegaEnabled',
-      'engine',
-      'claudePath',
-      'tootegaPath',
-      'tootegaServer',
-    ],
-  },
-  {
     id: 'session',
     icon: 'rocket',
     keys: [
       'model',
       'effort',
+      'codexModel',
+      'codexEffort',
       'permissionMode',
       'allowAgents',
       'enableTodoTools',
@@ -92,16 +83,13 @@ const SECTIONS: Omit<Section, 'title' | 'subtitle'>[] = [
   {
     id: 'advanced',
     icon: 'gear',
-    keys: ['debugLog', 'otel.enabled'],
+    // The agent itself is chosen in the panel, per tab. What stays here is where each CLI is.
+    keys: ['claudePath', 'codexPath', 'tootegaEnabled', 'tootegaPath', 'tootegaServer', 'debugLog', 'otel.enabled'],
   },
 ];
 
 // Section titles/subtitles in both languages (these are UI chrome, not setting text).
 const SECTION_TEXT: Record<string, { en: [string, string]; pt: [string, string] }> = {
-  engine: {
-    en: ['Engine', 'Which agent binary runs, and where to find it.'],
-    pt: ['Motor', 'Qual executável do agente roda, e onde encontrá-lo.'],
-  },
   session: {
     en: ['Session defaults', 'Defaults applied to every new session.'],
     pt: ['Padrões de sessão', 'Padrões aplicados a cada nova sessão.'],
@@ -123,8 +111,8 @@ const SECTION_TEXT: Record<string, { en: [string, string]; pt: [string, string] 
     pt: ['System prompt', 'Texto injetado no system prompt do agente.'],
   },
   advanced: {
-    en: ['Advanced', 'Diagnostics and telemetry.'],
-    pt: ['Avançado', 'Diagnóstico e telemetria.'],
+    en: ['Advanced', 'CLI paths, the local engine, diagnostics and telemetry.'],
+    pt: ['Avançado', 'Caminhos dos CLIs, motor local, diagnóstico e telemetria.'],
   },
 };
 

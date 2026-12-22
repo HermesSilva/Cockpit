@@ -29,6 +29,10 @@ export const ptBR: Partial<Strings> = {
     'Este CLI é anterior à {0}. Interromper o agente pode falhar silenciosamente. Atualize com: claude update',
   'about.update': 'Atualizar',
   'about.install': 'Instalar',
+  'about.notInstalled':
+    'não instalado',
+  'about.notSignedIn':
+    'Não autenticado — entrar',
   'about.install.tip': 'Claude CLI não encontrado. Clique para instalar.',
   'composer.placeholder': 'Pergunte ao Claude Code…  (Enter envia, Shift+Enter quebra linha)',
   'composer.send': 'Enviar',
@@ -162,7 +166,13 @@ export const ptBR: Partial<Strings> = {
   'tip.sess.updated': 'Atualizada',
   'tip.sess.messages': 'Mensagens',
   'tip.sess.user': 'Suas mensagens',
-  'tip.sess.assistant': 'Mensagens do Claude',
+  'tip.sess.assistant': 'Mensagens do assistente',
+  'controls.contextRange': 'Janela útil padrão de {0} tokens. Máximo útil de {1}. A barra mostra a janela ativa da sessão.',
+  'tip.ctx.context.codex': 'Tokens em uso na janela ativa informada pelo Codex. O máximo do modelo pode ser maior.',
+  'tip.ctx.cacheRead.codex': 'Tokens lidos do cache em todas as chamadas da sessão. Leituras repetidas contam novamente e o total pode superar a janela ativa.',
+  'tip.effort.est.codex': 'Estimativa de consumo relativo por nível de esforço (high = 1x).',
+  'cmd.login.codex': 'Entre na sua conta do ChatGPT.',
+  'cmd.logout.codex': 'Saia da sua conta do ChatGPT.',
   'tip.sess.tools': 'Chamadas de tool',
   'tip.sess.model': 'Modelo',
   'tip.sess.size': 'Tamanho',
@@ -266,15 +276,13 @@ export const ptBR: Partial<Strings> = {
   'meta.conf.low': 'Baixa',
 
   'tip.ctrl.engine':
-    'Qual programa responde: Claude Code (sua conta da Anthropic) ou Tootega Code (modelo local via servidor do TootegaEngine — sem conta, sem custo, nada sai da máquina). Trocar reinicia o motor; a conversa é mantida.',
+    'Qual agente responde nesta aba: Claude Code (sua conta da Anthropic) ou Codex (sua conta ChatGPT). As abas rodam lado a lado com agentes diferentes. Uma aba que já tem conversa a mantém: o outro agente abre em uma nova aba.',
   'tip.ctrl.model':
     'Modelo desta sessão. "Padrão" segue suas settings; escolha um Opus/Sonnet/Haiku específico ou digite um id custom. Vale na próxima mensagem.',
   'tip.ctrl.effort':
     'Esforço de raciocínio: maior = pensa mais, mais tokens e latência; menor = mais rápido e barato. Vale na próxima mensagem.',
   'tip.ctrl.permission':
     'Modo de permissão: como as tools são aprovadas — perguntar sempre, aceitar edições, ou ignorar prompts. Vale na próxima mensagem.',
-  'tip.ctrl.agents':
-    'Libera o agente a criar subagentes (Task) e workflows. Eles rodam agentes paralelos extras e podem gastar muitos tokens. Desligue para economizar. Vale na próxima mensagem.',
 
   'role.user': 'Você',
   'role.assistant': 'Claude',
@@ -421,11 +429,11 @@ export const ptBR: Partial<Strings> = {
   'controls.usage': 'Consumo',
   'tip.effort.est': 'Consumo relativo estimado de tokens por nível de effort (high = 1x). Aproximado — a Anthropic não publica fator oficial.',
   'controls.effort': 'Esforço',
-  'controls.engine': 'Motor',
+  'controls.engine': 'Agente',
   'engine.claude': 'Claude Code',
+  'engine.codex': 'Codex',
   'engine.tootega': 'Tootega Code',
   'controls.permission': 'Permissão',
-  'controls.agents': 'Agentes e workflows',
   'controls.applies': 'Aplica na próxima mensagem (reinicia a sessão).',
   // The CLI renamed the "default" mode to "Manual" (2.1.131). The internal value
   // is still 'default' (= no --permission-mode flag), compatible with older CLIs.
@@ -647,4 +655,43 @@ export const ptBR: Partial<Strings> = {
   'hookEvent.PreCompact': 'Dispara antes de o contexto ser compactado.',
   'hookEvent.DirectoryAdded': 'Dispara após um diretório de trabalho ser adicionado (/add-dir).',
   'hookEvent.unknown': 'Evento de hook: {0}',
+
+  // --- Codex tabs: the same keys, where the text names the agent. Picked by the lookup when the
+  // tab runs on Codex (a key without a variant is shared). ---
+  'onboarding.cli.codex': 'Instale o Codex CLI',
+  'onboarding.signin.codex': 'Entre na sua conta ChatGPT',
+  'about.cliOutdated.codex':
+    'Nova versão {0} disponível. Atualize com: npm install -g @openai/codex@latest',
+  'about.cliBelowMin.codex':
+    'Este Codex CLI é anterior à {0}, a versão com que o Cockpit foi testado, e pode não funcionar. Atualize com: npm install -g @openai/codex@latest',
+  'about.install.tip.codex': 'Codex CLI não encontrado. Clique para instalar (npm).',
+  'composer.placeholder.codex': 'Pergunte ao Codex…  (Enter envia, Shift+Enter quebra linha)',
+  'guard.saving.codex':
+    'contexto em {0}% (limite {1}%) — o Codex foi instruído a salvar o estado e confirmar',
+  'guard.reason.no-confirmation.codex': 'o Codex não confirmou no formato ditado',
+  'tip.ctrl.model.codex':
+    'Modelo desta sessão. "Padrão" segue suas settings; escolha um da sua conta ou digite um id custom. Vale na próxima mensagem.',
+  'role.assistant.codex': 'Codex',
+  'export.assistant.codex': 'Codex',
+  'status.cliMissing.desc.codex':
+    'O Codex CLI não foi encontrado no PATH. Instale-o ou ajuste o caminho nas configurações.',
+  'tip.login.desc.codex':
+    'Entra no Codex num terminal (roda `codex login`, no navegador). Credenciais ficam no CLI.',
+  'tip.logout.desc.codex': 'Sai do Codex (roda `codex logout` num terminal).',
+  'tip.usage.desc.codex':
+    'Conta ChatGPT e limites do Codex (5h / semana). Busca ao vivo ao clicar.',
+  'usage.manage.codex': 'Gerenciar uso no chatgpt.com',
+  'usage.est.waiting.codex': 'O Codex não informou os limites da conta.',
+  'permission.body.codex': 'O Codex quer usar {0}.',
+  'ask.title.codex': 'O Codex tem uma pergunta',
+  'empty.welcome.codex': 'Inicie uma conversa com o Codex.',
+  'empty.cliHint.codex': 'O Codex CLI precisa estar instalado e autenticado.',
+  'cli.missing.title.codex': 'Codex CLI não encontrado',
+  'cli.missing.desc.codex':
+    'Esta aba roda no Codex CLI oficial — ele não é empacotado. Instale (npm) e verifique de novo. A autenticação continua sendo na sua própria conta ChatGPT.',
+  'cli.auth.title.codex':
+    'Entrar no Codex',
+  'cli.auth.desc.codex':
+    'O Codex CLI está instalado, mas não autenticado, ou o login expirou. Entrar roda `codex login` num terminal (navegador) — suas credenciais ficam no CLI, nunca no Cockpit. Depois clique em "Verificar novamente".',
+  'cli.install.codex': 'Instalar Codex',
 };

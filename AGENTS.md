@@ -1,4 +1,4 @@
-# CLAUDE.md — Project Directives
+# AGENTS.md — Project Directives
 
 > Directives file read by Claude Code (and any agent) when working in this repository.
 > Defines scope, architecture principles, conventions, and the feature catalog.
@@ -48,31 +48,45 @@ This UI is **only a presentation and control layer**. All orchestration — the 
                                                                     └──────────────────────────────┘
 ```
 
-### Two engines, one protocol
+### Several agents, one protocol
 
-**`tootega.tootegaEnabled` is the master switch** (off by default). Off, the local engine does
-not exist for the installation: nothing spawns `agent.exe`, `tootega.engine` is ignored and the
-Engine picker hides itself (the host offers a single engine, and the UI renders the combo only
-when there is a choice). On, `tootega.engine` chooses the default binary and the per-tab
-override comes back. `availableEngines()` / `tootegaEnabled()` in `src/cli/Engine.ts` are the
-single source for both — do not read the setting directly elsewhere.
+**The agent is chosen ONLY in the panel's Agent combo, per tab** (user's decision, 2026-12-22).
+There is no `tootega.engine`. The rules, with `src/cli/Engine.ts` as the single source:
 
-| engine | binary | what it brings |
-|--------|--------|----------------|
-| `claude` (default) | Claude Code CLI | account, subscription limits, plugins, skills, MCP |
-| `tootega` | Tootega Code CLI (`tools/agent.exe` of TootegaEngine) | local model, no account, no cost, nothing leaves the machine |
+- Every tab is pinned to an engine from birth (`createTab`); the last pick is the next tab's.
+- **A conversation belongs to the engine that wrote it.** Picking another agent in a tab that has
+  one opens a new tab (`setTabEngine`); resuming pins the tab by the transcript's folder.
+- The Hub (CLI header, install and sign-in check, Usage, MCP, Skills) is about the ACTIVE tab's
+  engine. CLI status and sign-in are kept per engine in the webview (`clis`, `logins`), so one
+  missing CLI never locks the other agent's tabs.
+- Texts that name the agent have a `<key>.codex` variant in the catalogues, picked by the
+  translator of the tab. Add one instead of testing the engine in a component.
 
-They speak the **same process contract** — stream-json over stdin/stdout, the
-shapes in `shared/events.ts` — so the founding principle holds for both: the UI
-still does not reimplement orchestration, it just spawns a different engine.
+| engine | spawned | notes |
+|--------|---------|-------|
+| `claude` (default) | Claude Code CLI | speaks stream-json natively |
+| `codex` | `dist/codex-bridge.js` on VS Code's Node, which runs `codex app-server` | JSON-RPC, translated |
+| `tootega` | `agent.exe` of TootegaEngine | only with `tootega.tootegaEnabled`; one tab at a time |
 
-What differs is only what exists *around* the conversation. `src/cli/Engine.ts`
-holds that in one place (`engineCaps`): the local engine has no account, no
-extensions and no cost, so those panels stay empty instead of failing. Cost
-showing zero is not a gap — running locally costs nothing.
+The UI sees **one process contract** — stream-json, the shapes in `shared/events.ts`. Codex does
+not speak it, so `shared/codex/` translates: `translator.ts` (pure, tested in
+`test/CodexTranslator.test.ts`) and `bridge.ts` (the process, plus the `--query` mode the panels
+use). It maps events and never orchestrates. The Visual Studio port runs the **same files**: keep
+them byte-identical and do not reimplement them in a host. Measured on codex-cli 0.179.0:
 
-The Tootega engine needs its server up (`serve.cmd` in the TootegaEngine repo);
-`tootega.tootegaServer` says where it is.
+- **`agents.enabled=false` is the only switch that removes subagents.** `features.multi_agent` has
+  no effect on models that declare the newer runtime. The two runtimes also announce a launch
+  with different items (`collabAgentToolCall`, `subAgentActivity`).
+- **A subagent's thread sends its own `turn/completed`.** Notifications are filtered by thread, or
+  it would end the user's turn.
+- **On Windows with no Codex sandbox set up, `workspace-write` degrades to read-only**, and policy
+  `never` then rejects even reads. That is why plan mode asks instead of using `never`.
+- **Our transcript is a copy** (`~/.claude/tootega/codex-sessions/<cwd>/`, outside
+  `~/.claude/projects` so `claude --resume` is never offered a Codex id). A rewind leaves a
+  `codex_rewind` line, applied with `thread/revert` on the next resume; a delete also calls
+  `thread/delete`.
+- An interrupted turn gets no `result`: the host already closed it, and a late one would close the
+  next turn.
 
 **Primary channel with the engine:** `claude` in headless/streaming mode:
 

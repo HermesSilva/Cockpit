@@ -13,5 +13,5 @@
     "resolveJsonModule": true
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "../shared/**/*.ts"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "../shared/codex/**"]
 }

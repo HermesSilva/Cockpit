@@ -335,7 +335,7 @@ export interface McpData {
 }
 
 export interface SessionConfig {
-  engine: string; // 'claude' | 'tootega' — which binary backs the session
+  engine: string; // 'claude' | 'codex' | 'tootega' — which agent backs the active tab
   engines: string[];
   model: string; // valor selecionado ('default' = padrão do CLI)
   effort: string; // 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -347,7 +347,6 @@ export interface SessionConfig {
   defaultEffort?: string; // settings.effortLevel
   permissionMode: string;
   permissionModes: string[];
-  allowAgents: boolean; // liberar agentes (Task) e workflows (Workflow); off economiza tokens
   showThinking: boolean; // expand thinking by default
   spellCheck: boolean; // spell-check while typing (composer overlay)
   expandToolCards: boolean; // expand tool cards by default in the timeline
@@ -368,6 +367,7 @@ export interface ModelGroup {
 export interface ModelMeta {
   label?: string; // display_name oficial ("Claude Opus 4.8"); ausente = derivar do id
   contextTokens?: number; // janela de contexto (max_input_tokens)
+  maxContextTokens?: number; // Optional catalogue ceiling, never the active session limit.
   inMTok?: number; // input price in USD per 1M tokens
   outMTok?: number; // output price in USD per 1M tokens
   priceMult?: number; // multiplicador de entrada normalizado (o mais caro da lista = 1x)
@@ -386,6 +386,7 @@ export interface SessionInfo {
   assistantCount?: number; // mensagens do assistente
   toolCount?: number; // chamadas de tool (tool_use)
   model?: string; // last observed model
+  engine?: string; // agent that owns the conversation; absent = claude
 }
 
 // One option of an AskUserQuestion question.
@@ -451,6 +452,7 @@ export interface TabInfo {
   title: string;
   status: 'idle' | 'busy' | 'error';
   sessionId?: string; // the session's transcript id (matches SessionInfo.id)
+  engine?: string; // agent of this tab ('claude' | 'codex' | 'tootega'); absent = claude
 }
 
 // Metadata of a vault credential (it never carries the secret value).
@@ -480,10 +482,11 @@ type HostMsg =
   | { kind: 'config'; config: SessionConfig }
   | {
       kind: 'cliStatus';
+      engine?: string; // the agent this is about; absent = claude
       available: boolean;
       version?: string;
       error?: string;
-      latest?: string; // latest published Claude CLI version (npm)
+      latest?: string; // latest published version of that CLI (npm)
       cockpitVersion?: string; // this extension's version
     }
   | {
@@ -552,7 +555,7 @@ type HostMsg =
   | { kind: 'voiceTranscript'; text: string; isFinal: boolean } // dictation: partial/final transcription
   | { kind: 'voiceError'; message: string } // dictation: failure (no token, ws, etc.)
   | { kind: 'voiceClosed' } // dictation: session ended
-  | { kind: 'auth'; loggedIn: boolean } // estado de login (mostra Sign in OU Sign out)
+  | { kind: 'auth'; engine?: string; loggedIn: boolean } // login state of one agent (absent = claude)
   | { kind: 'pluginsData'; data: PluginsData } // lista de plugins/marketplaces (modal)
   | { kind: 'pluginsBusy'; busy: boolean; label?: string } // operation in progress
   | { kind: 'pluginsError'; message: string } // a plugin action failed
@@ -696,7 +699,6 @@ export type WebviewToHost =
   | { kind: 'setEffort'; effort: string }
   | { kind: 'setPermissionMode'; mode: string }
   | { kind: 'setEngine'; engine: string }
-  | { kind: 'setAllowAgents'; value: boolean }
   | { kind: 'renameSession'; sessionId: string; name: string }
   | { kind: 'openSettings' }
   | { kind: 'listSessions' }

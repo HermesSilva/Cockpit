@@ -14,6 +14,7 @@ run-dev.ps1
 run-dev.cmd
 run-dev.sh
 CLAUDE.md
+AGENTS.md
 test/**
 vitest.config.ts
 porque-um-chave-vencido-reto-2026-06-22.md

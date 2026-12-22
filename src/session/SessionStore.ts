@@ -88,9 +88,13 @@ function isMetaUserText(text: string): boolean {
   );
 }
 
-/** Lists the cwd's sessions, most recent first (default limit 50). */
-export function listSessions(cwd: string, limit = 50): SessionInfo[] {
-  const dir = projectsDir(cwd);
+/**
+ * Lists the cwd's sessions, most recent first (default limit 50).
+ *
+ * Here and below, `dir` defaults to Claude's folder for the cwd; the Codex tabs pass their own (codexTranscriptDir). Both hold the same
+ * transcript shape, so one reader serves the two agents.
+ */
+export function listSessions(cwd: string, limit = 50, dir = projectsDir(cwd)): SessionInfo[] {
   let files: string[];
   try {
     files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
@@ -128,9 +132,8 @@ export function listSessions(cwd: string, limit = 50): SessionInfo[] {
   return out.slice(0, limit);
 }
 
-/** Id of the most recent session (by mtime) in the cwd, without reading the content. */
-export function latestSessionId(cwd: string): string | undefined {
-  const dir = projectsDir(cwd);
+/** The most recent session (by mtime) in the cwd, without reading the content. */
+export function latestSession(cwd: string, dir = projectsDir(cwd)): { id: string; m: number } | undefined {
   let files: string[];
   try {
     files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
@@ -146,12 +149,12 @@ export function latestSessionId(cwd: string): string | undefined {
       /* ignored */
     }
   }
-  return best?.id;
+  return best;
 }
 
 /** Deletes a session's transcript. Returns true when removed. Irreversible. */
-export function deleteSession(cwd: string, sessionId: string): boolean {
-  const file = path.join(projectsDir(cwd), `${sessionId}.jsonl`);
+export function deleteSession(cwd: string, sessionId: string, dir = projectsDir(cwd)): boolean {
+  const file = path.join(dir, `${sessionId}.jsonl`);
   try {
     fs.unlinkSync(file);
     return true;
@@ -164,9 +167,17 @@ export function deleteSession(cwd: string, sessionId: string): boolean {
  * Rewinds the transcript: keeps only the lines BEFORE the one whose `uuid` matches
  * `uuid`, dropping the target prompt and everything after it. Writes atomically
  * (tmp + rename). Returns true when it cut. Irreversible.
+ *
+ * A Codex transcript is only a copy: the conversation Codex resumes is its own. The cut leaves a
+ * `codex_rewind` line naming the turn, and the bridge drops it from Codex on the next resume.
  */
-export function truncateTranscriptAt(cwd: string, sessionId: string, uuid: string): boolean {
-  const file = path.join(projectsDir(cwd), `${sessionId}.jsonl`);
+export function truncateTranscriptAt(
+  cwd: string,
+  sessionId: string,
+  uuid: string,
+  dir = projectsDir(cwd),
+): boolean {
+  const file = path.join(dir, `${sessionId}.jsonl`);
   let content: string;
   try {
     content = fs.readFileSync(file, 'utf8');
@@ -175,12 +186,19 @@ export function truncateTranscriptAt(cwd: string, sessionId: string, uuid: strin
   }
   const lines = content.split('\n');
   let cut = -1;
+  let turnId: string | undefined;
+  // First line of each Codex turn: a message steered into a running turn goes with all of it.
+  const turnStart = new Map<string, number>();
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
     if (!ln.trim()) continue;
     try {
-      if (JSON.parse(ln).uuid === uuid) {
-        cut = i;
+      const o = JSON.parse(ln);
+      const turn = typeof o.codexTurnId === 'string' && o.type === 'user' ? o.codexTurnId : undefined;
+      if (turn && !turnStart.has(turn)) turnStart.set(turn, i);
+      if (o.uuid === uuid) {
+        turnId = turn;
+        cut = turn ? turnStart.get(turn)! : i;
         break;
       }
     } catch {
@@ -188,7 +206,8 @@ export function truncateTranscriptAt(cwd: string, sessionId: string, uuid: strin
     }
   }
   if (cut < 0) return false;
-  const kept = lines.slice(0, cut).join('\n').replace(/\n*$/, '\n');
+  let kept = lines.slice(0, cut).join('\n').replace(/\n*$/, '\n');
+  if (turnId) kept += JSON.stringify({ type: 'system', subtype: 'codex_rewind', codexTurnId: turnId }) + '\n';
   try {
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, kept);
@@ -200,8 +219,7 @@ export function truncateTranscriptAt(cwd: string, sessionId: string, uuid: strin
 }
 
 /** Deletes every transcript (.jsonl) in the cwd. Returns how many were removed. Irreversible. */
-export function deleteAllSessions(cwd: string): number {
-  const dir = projectsDir(cwd);
+export function deleteAllSessions(cwd: string, dir = projectsDir(cwd)): number {
   let files: string[];
   try {
     files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
@@ -295,8 +313,8 @@ function truncateTitle(s: string, max = 60): string {
 }
 
 /** Rebuilds the transcript items to render the history when resuming. */
-export function loadTranscript(cwd: string, sessionId: string): HistoryItem[] {
-  const file = path.join(projectsDir(cwd), `${sessionId}.jsonl`);
+export function loadTranscript(cwd: string, sessionId: string, dir = projectsDir(cwd)): HistoryItem[] {
+  const file = path.join(dir, `${sessionId}.jsonl`);
   let content: string;
   try {
     content = fs.readFileSync(file, 'utf8');

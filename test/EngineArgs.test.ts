@@ -86,3 +86,37 @@ describe('argumentos do Claude CLI', () => {
     expect(claudeOf({ enableTodoTools: true }).engineEnv().CLAUDE_CODE_ENABLE_TODO_TOOLS).toBe('1');
   });
 });
+
+describe('argumentos da ponte do Codex', () => {
+  type Codex = { codexArgs: () => string[]; engineEnv: () => NodeJS.ProcessEnv; tempFiles: string[] };
+  const codexOf = (opts = {}) =>
+    new CliProcessManager({
+      claudePath: 'codex', cwd: 'D:/my proj', engine: 'codex', bridgePath: 'C:/ext/codex-bridge.js', ...opts,
+    } as never) as unknown as Codex;
+
+  it('passa modelo, esforco, modo e a conversa a retomar', () => {
+    const a = codexOf({ model: 'gpt-5.5', effort: 'low', permissionMode: 'plan', resumeSessionId: 't1' }).codexArgs();
+    expect(a[0]).toBe('C:/ext/codex-bridge.js');
+    for (const [flag, v] of [['--cwd', 'D:/my proj'], ['--model', 'gpt-5.5'], ['--effort', 'low'], ['--mode', 'plan'], ['--resume', 't1']]) {
+      expect(a[a.indexOf(flag) + 1]).toBe(v);
+    }
+  });
+
+  it('subagentes so quando liberados', () => {
+    expect(codexOf({ disallowedTools: ['Task', 'Workflow'] }).codexArgs()).not.toContain('--agents');
+    expect(codexOf().codexArgs()).toContain('--agents');
+  });
+
+  it('so manda as skills desligadas: o Codex nao tem os niveis do meio', () => {
+    const a = codexOf({ skillOverrides: { a: 'off', b: 'name-only', c: 'off' } }).codexArgs();
+    expect(a[a.indexOf('--skills-off') + 1]).toBe('a,c');
+  });
+
+  it('o texto do system prompt vai por arquivo', () => {
+    const cli = codexOf({ quietPrompt: 'QUIETO', extraSystemPrompt: 'EXTRA' });
+    const a = cli.codexArgs();
+    const text = fs.readFileSync(a[a.indexOf('--instructions-file') + 1], 'utf8');
+    expect(text).toBe('QUIETO\n\nEXTRA');
+    for (const f of cli.tempFiles) fs.rmSync(f, { force: true });
+  });
+});

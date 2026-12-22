@@ -39,11 +39,23 @@ const webCtx = await esbuild.context({
   loader: { '.css': 'css' },
 });
 
+// 3) Codex bridge — a standalone Node process that speaks stream-json to the host and JSON-RPC
+//    to `codex app-server` (see shared/codex/bridge.ts). Its own file because it is spawned, not
+//    imported; the Visual Studio port builds the same source.
+const bridgeCtx = await esbuild.context({
+  ...common,
+  entryPoints: ['shared/codex/bridge.ts'],
+  outfile: 'dist/codex-bridge.js',
+  platform: 'node',
+  format: 'cjs',
+  target: 'node20',
+});
+
 if (watch) {
-  await Promise.all([hostCtx.watch(), webCtx.watch()]);
+  await Promise.all([hostCtx.watch(), webCtx.watch(), bridgeCtx.watch()]);
   console.log('[esbuild] watching…');
 } else {
-  await Promise.all([hostCtx.rebuild(), webCtx.rebuild()]);
-  await Promise.all([hostCtx.dispose(), webCtx.dispose()]);
+  await Promise.all([hostCtx.rebuild(), webCtx.rebuild(), bridgeCtx.rebuild()]);
+  await Promise.all([hostCtx.dispose(), webCtx.dispose(), bridgeCtx.dispose()]);
   console.log('[esbuild] build complete');
 }

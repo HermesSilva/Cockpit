@@ -7,7 +7,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { reducer, initialState, activeTab } from './store';
+import { reducer, initialState, activeTab, cliOf, loggedInTo } from './store';
 import type {
   HostToWebview,
   ImageAttachment,
@@ -85,13 +85,13 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
   const [showSearch, setShowSearch] = useState(false);
   const [viewerSrc, setViewerSrc] = useState<string | null>(null);
   const atBottomRef = useRef(true); // live state for the auto-scroll (no stale closure)
-  const t = useMemo(() => createTranslator(state.locale), [state.locale]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Chat: renders the injected session (one webview per context). Hub: the active one.
   const tab =
     view === 'hub' ? activeTab(state) : state.tabs.find((tb) => tb.id === sessionId) ?? activeTab(state);
   const items = tab?.items ?? [];
+  const t = useMemo(() => createTranslator(state.locale, tab?.engine), [state.locale, tab?.engine]);
 
   // Ctrl+F: opens the search bar (chat only, not the hub).
   useEffect(() => {
@@ -224,7 +224,14 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
     setShowUsage(true);
     send({ kind: 'fetchUsage' });
   };
-  const onManageUsage = () => send({ kind: 'openLink', href: 'https://claude.ai/settings/usage' });
+  const onManageUsage = () =>
+    send({
+      kind: 'openLink',
+      href:
+        tab?.engine === 'codex'
+          ? 'https://chatgpt.com/codex/settings/usage'
+          : 'https://claude.ai/settings/usage',
+    });
   const onMcp = () => {
     setMcp(null); // hot state: re-checks the servers' health on every open
     setShowMcp(true);
@@ -333,7 +340,6 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
   const onRemoveModel = (model: string) => send({ kind: 'removeModel', model });
   const onEffort = (effort: string) => send({ kind: 'setEffort', effort });
   const onPermissionMode = (mode: string) => send({ kind: 'setPermissionMode', mode });
-  const onAllowAgents = (value: boolean) => send({ kind: 'setAllowAgents', value });
   const onEngine = (engine: string) => send({ kind: 'setEngine', engine });
   const onResume = (id: string) => send({ kind: 'resumeSession', sessionId: id });
   const onAskDelete = (session: SessionInfo) => setConfirmDelete(session);
@@ -358,11 +364,16 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
     }
   };
 
-  const cliMissing = !state.cli.available;
+  const cli = cliOf(state, tab?.engine);
+  const cliMissing = !cli.available;
+  const loggedIn = loggedInTo(state, tab?.engine);
+  // Codex says up front whether it is signed in; Claude's banner waits for a turn to fail, since
+  // its status misses logins that work (API key, cloud providers).
+  const needsLogin = tab?.authRequired || (tab?.engine === 'codex' && !loggedIn);
   // Loading: the host hasn't reported the CLI status yet, OR the tab hasn't
   // received the history yet (reopening a context). Avoids the flash of the banner and the empty
   // timeline — it shows the Cockpit loader. The banner only after the CLI status.
-  const cliLoading = !state.cli.checked || (!!tab?.sessionId && !tab.historyLoaded);
+  const cliLoading = !cli.checked || (!!tab?.sessionId && !tab.historyLoaded);
 
   // Vault modal — shared between Hub and Chat. In the Hub there is no composer, so
   // "use" copies the value to the clipboard; in the Chat it injects into the composer (the
@@ -411,14 +422,15 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
           t={t}
           locale={state.locale}
           cliMissing={cliMissing}
-          cockpitVersion={state.cli.cockpitVersion}
-          cliVersion={state.cli.version}
-          cliLatest={state.cli.latest}
+          cockpitVersion={cli.cockpitVersion}
+          cliVersion={cli.version}
+          cliLatest={cli.latest}
+          engine={tab?.engine}
           stats={tab?.stats}
           busy={tab?.status === 'busy' || tab?.bgBusy === true}
           config={state.config}
           activeModel={tab?.stats?.model ?? tab?.session?.model}
-          loggedIn={state.loggedIn}
+          loggedIn={loggedIn}
           sessions={state.sessions}
           cwd={state.sessionsCwd}
           activeSessionId={tab?.sessionId ?? tab?.session?.sessionId}
@@ -447,7 +459,6 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
           onRemoveModel={onRemoveModel}
           onEffort={onEffort}
           onPermission={onPermissionMode}
-          onAllowAgents={onAllowAgents}
           onEngine={onEngine}
           onResume={(id) => {
             onResume(id);
@@ -522,6 +533,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
             listed={tab?.stats?.skillsListed}
             hooks={tab?.stats?.hookInjections}
             busy={skillsBusy}
+            engine={tab?.engine}
             onRefresh={() => send({ kind: 'skillsRefresh' })}
             onOverride={(name, value) => send({ kind: 'skillOverrideSet', name, value })}
             onClose={() => setShowSkills(false)}
@@ -544,11 +556,12 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
           onClose={() => setShowSearch(false)}
         />
       )}
-      {!cliLoading && (cliMissing || tab?.authRequired) && (
+      {!cliLoading && (cliMissing || needsLogin) && (
         <CliMissing
           t={t}
+          engine={tab?.engine}
           mode={cliMissing ? 'missing' : 'login'}
-          error={cliMissing ? state.cli.error : undefined}
+          error={cliMissing ? cli.error : undefined}
           onInstall={() => send({ kind: 'installCli' })}
           onLogin={() => send({ kind: 'loginCli' })}
           onRecheck={() => send({ kind: 'recheckCli' })}
@@ -705,7 +718,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
         onVoiceDict={onVoiceDict}
         onCredentials={onCredentials}
         onRemoteControl={onRemoteControl}
-        canRemoteControl={!!(tab?.sessionId ?? tab?.session?.sessionId)}
+        canRemoteControl={tab?.engine !== 'codex' && !!(tab?.sessionId ?? tab?.session?.sessionId)}
         remoteActive={tab?.remote === true}
         remotePhase={tab?.remotePhase}
       />

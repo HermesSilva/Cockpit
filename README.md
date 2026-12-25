@@ -24,6 +24,17 @@
 <p align="center"><sub>A real turn, recorded from the extension's own webview: the agent finds a bug, plans it,
 asks before editing, runs the tests, and reports.</sub></p>
 
+<table>
+<tr>
+<td align="center" width="33%"><a href="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Windows.png"><img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Windows.png" alt="The Cockpit in VS Code on Windows: the Hub with live meters, the source on the left, a finished turn with its task list, Read cards and a comparison table"></a><br><sub><b>Windows</b></sub></td>
+<td align="center" width="33%"><a href="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20macOS.png"><img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20macOS.png" alt="The same turn in VS Code on macOS"></a><br><sub><b>macOS</b></sub></td>
+<td align="center" width="33%"><a href="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Linux.png"><img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Linux.png" alt="The same turn in VS Code on Linux"></a><br><sub><b>Linux</b></sub></td>
+</tr>
+</table>
+
+<p align="center"><sub>Windows, macOS and Linux: real VS Code windows, each answered by the real
+<code>claude</code> CLI on a clean machine — captured by the <code>showcase</code> workflow.</sub></p>
+
 > **Unofficial.** Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google
 > or GitHub. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; "Codex" of OpenAI;
 > "Antigravity" and "Gemini" of Google LLC; "GitHub Copilot" of GitHub, Inc. — all used here

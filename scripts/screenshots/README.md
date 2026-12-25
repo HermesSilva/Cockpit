@@ -37,3 +37,12 @@ Copy-Item "$work\out\*.png", "$work\out\*.gif" images\ -Force
   VS Code listing and the Visual Studio one (workspace `CLAUDE.md` §5).
 - Referenced from the READMEs by absolute `raw.githubusercontent.com` URL; `images/` is kept
   out of the `.vsix` (`.vscodeignore`).
+
+## Per-OS showcase (`Cockpit Windows/macOS/Linux.png`)
+
+These three are the exception to the panel-only rule: whole VS Code windows with each OS's own
+chrome, so they belong to the **VS Code listing only**. They are not made here but by
+`test/integration/showcase.mjs`, run by the `showcase` workflow on clean macOS, Windows and
+Linux runners with the real `claude` CLI (secret `CLAUDE_CODE_OAUTH_TOKEN`). Run it from the
+Actions tab, look at the `showcase-<OS>` artifacts, then copy them into `images/`.
+

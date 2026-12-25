@@ -15,8 +15,9 @@ const ROOT = process.env.SHOWCASE_ROOT;
 const PROMPT =
   process.env.SHOWCASE_PROMPT ||
   'How does the Cockpit stop the Claude CLI together with every child process it started, ' +
-    'on Windows versus macOS/Linux? Keep a todo list as you go, read the relevant code, and ' +
-    'finish with one compact comparison table (at most 5 rows).';
+    'on Windows versus macOS/Linux? Keep a todo list as you go, read the relevant code with ' +
+    'Read, Grep and Glob only (no shell commands), and finish with one compact comparison ' +
+    'table (at most 5 rows).';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (m) => console.log(`[showcase] ${m}`);
 
@@ -88,7 +89,7 @@ async function typeAndSend(c, text) {
   await c.ev(`(() => { const b = ${DOC}.querySelector('.btn.send'); if (!b || b.disabled) throw new Error('send disabled'); b.click(); return true; })()`);
 }
 
-async function waitTurn(c, ms = 600000) {
+async function waitTurn(c, ms = 480000) {
   // started: the Stop button shows up; finished: it is gone again.
   for (let t = 0; t < 60000; t += 300) {
     if (await c.ev(`!!${DOC}.querySelector('.btn.stop')`)) break;
@@ -115,6 +116,24 @@ async function dismissOnboarding() {
       /* not reachable */
     }
   }
+}
+
+/**
+ * The title bar reads "[Extension Development Host] … [Administrator]": marks of the test
+ * harness (and of the elevated Windows runner), never seen by a user of the installed
+ * extension. Only that text is taken out of the displayed title, nothing else is touched.
+ */
+async function cleanTitle() {
+  const page = (await targets()).find((t) => t.type === 'page' && /workbench/.test(t.url));
+  if (!page) return;
+  const c = await connect(page.webSocketDebuggerUrl);
+  await c.ev(`(() => { const bar = document.querySelector('.part.titlebar') || document.body;
+    const w = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) n.nodeValue = n.nodeValue
+      .replace(/\\[Extension Development Host\\]\\s*/g, '').replace(/\\s*\\[Administrator\\]/g, '');
+    return true; })()`);
+  c.close();
+  await sleep(300);
 }
 
 // ---- capture -------------------------------------------------------------------------------
@@ -220,8 +239,17 @@ async function run() {
   const c = await cockpitFrame();
   log('webview reached; sending the question');
   await typeAndSend(c, PROMPT);
-  await waitTurn(c);
-  log('turn finished');
+  let stuck;
+  try {
+    await waitTurn(c);
+    log('turn finished');
+  } catch (err) {
+    // Keep what the screen shows: a permission card or a question nobody answered is the
+    // usual reason, and the picture says which.
+    stuck = err;
+    const text = await c.ev(`(${DOC}.body.innerText || '').slice(-3000)`).catch(() => '');
+    log(`turn did not finish; panel text (tail):\n${text}`);
+  }
   // Frame the work itself: the task list at the top, then the tool cards and the answer.
   await c.ev(`(() => { const d = ${DOC}; const t = d.querySelector('.todo-inline-head');
     if (t) { t.scrollIntoView({ block: 'start' }); (d.scrollingElement || d.documentElement).scrollTop -= 60; }
@@ -233,10 +261,12 @@ async function run() {
   await sleep(2500);
   c.close();
 
+  await cleanTitle();
   if (process.platform === 'darwin') captureMac(OUT);
   else if (process.platform === 'win32') captureWindows(OUT);
   else await captureLinux(OUT);
   log(`saved ${OUT}`);
+  if (stuck) throw stuck;
 }
 
 module.exports = { run };

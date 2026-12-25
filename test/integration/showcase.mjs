@@ -35,7 +35,7 @@ writeFileSync(join(userData, 'User', 'settings.json'), JSON.stringify({
   'window.commandCenter': true,
   'editor.minimap.enabled': false,
   'editor.fontSize': 13,
-  'git.openRepositoryInParentFolders': 'never',
+  'git.enabled': false, // no branch / detached-HEAD hash in the status bar
   'security.workspace.trust.enabled': false,
   'update.mode': 'none',
   'telemetry.telemetryLevel': 'off',

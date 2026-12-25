@@ -21,6 +21,8 @@
   "Done": "Done",
   "{0} exited unexpectedly (code {1}) before finishing the turn. Send again to continue.": "{0} exited unexpectedly (code {1}) before finishing the turn. Send again to continue.",
   "{0} detected: {1}": "{0} detected: {1}",
-  "Installing Codex CLI… it will be detected automatically when ready. Then use Sign in.": "Installing Codex CLI… it will be detected automatically when ready. Then use Sign in.",
-  "Remote Control is a Claude Code feature; Codex conversations do not have it.": "Remote Control is a Claude Code feature; Codex conversations do not have it."
+  "Installing {0}… it will be detected automatically when ready. Then use Sign in.": "Installing {0}… it will be detected automatically when ready. Then use Sign in.",
+  "Remote Control is a Claude Code feature; {0} conversations do not have it.": "Remote Control is a Claude Code feature; {0} conversations do not have it.",
+  "{0} signs out from inside its own session: type /logout in the terminal.": "{0} signs out from inside its own session: type /logout in the terminal.",
+  "This conversation is too long for {0} to turn into a document in one go.": "This conversation is too long for {0} to turn into a document in one go."
 }

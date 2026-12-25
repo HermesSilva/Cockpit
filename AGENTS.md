@@ -13,7 +13,7 @@
 | **Authorship / Maintainer** | **Tootega Pesquisa e Inovação** |
 | **Type** | Native **Visual Studio Code** extension (GUI) |
 | **License** | **MIT** (open source) |
-| **Nature** | Interface/tool that operates **through the Claude Code CLI** — it does not reimplement the agent |
+| **Nature** | Interface/tool that operates **through the Claude Code CLI** (and, per tab, through the Codex, Antigravity and GitHub Copilot CLIs) — it does not reimplement the agent |
 | **Audience** | Developers who use Claude Code and want a rich GUI, consumption transparency, and fine-grained control |
 | **Languages** | **Bilingual, mandatory**: pt-BR and **international English** (neutral, no US/UK regionalisms) |
 
@@ -59,20 +59,62 @@ There is no `tootega.engine`. The rules, with `src/cli/Engine.ts` as the single 
 - The Hub (CLI header, install and sign-in check, Usage, MCP, Skills) is about the ACTIVE tab's
   engine. CLI status and sign-in are kept per engine in the webview (`clis`, `logins`), so one
   missing CLI never locks the other agent's tabs.
-- Texts that name the agent have a `<key>.codex` variant in the catalogues, picked by the
-  translator of the tab. Add one instead of testing the engine in a component.
+- Texts that name the agent have ONE `<key>.agent` variant in the catalogues, written with the
+  agent's words as tokens (`{agent}`, `{cli}`, `{account}`, `{exe}`, `{site}`, `{update}`) and
+  filled by the translator of the tab from `webview/src/util/engines.ts`. Add a variant, or a
+  field to that table, instead of testing the engine in a component.
+- **No branch names an agent.** What differs between the bridged agents is data: `SPECS` in
+  `src/cli/Engine.ts` for the host, `util/engines.ts` for the panel. Code asks `isBridged()` /
+  `agentInfo()`. A new agent is a row in each table plus, at most, a profile in its bridge.
 
 | engine | spawned | notes |
 |--------|---------|-------|
 | `claude` (default) | Claude Code CLI | speaks stream-json natively |
 | `codex` | `dist/codex-bridge.js` on VS Code's Node, which runs `codex app-server` | JSON-RPC, translated |
+| `antigravity` | `dist/acp-bridge.js`, which runs `agy acp` | ACP, translated |
+| `copilot` | `dist/acp-bridge.js`, which runs `copilot --acp --stdio` | ACP (public preview), translated |
 | `tootega` | `agent.exe` of TootegaEngine | only with `tootega.tootegaEnabled`; one tab at a time |
 
-The UI sees **one process contract** — stream-json, the shapes in `shared/events.ts`. Codex does
-not speak it, so `shared/codex/` translates: `translator.ts` (pure, tested in
-`test/CodexTranslator.test.ts`) and `bridge.ts` (the process, plus the `--query` mode the panels
-use). It maps events and never orchestrates. The Visual Studio port runs the **same files**: keep
-them byte-identical and do not reimplement them in a host. Measured on codex-cli 0.179.0:
+The UI sees **one process contract** — stream-json, the shapes in `shared/events.ts`. The
+**bridged** agents do not speak it, so a bundled bridge translates each: `shared/codex/` for
+Codex, `shared/acp/` for the two that speak the Agent Client Protocol. Each is a `translator.ts`
+(pure, tested in `test/CodexTranslator.test.ts` and `test/AcpTranslator.test.ts`) and a
+`bridge.ts` (the process, plus the `--query` mode the panels use: models, account, usage, mcp,
+delete — the same answers from both). A bridge maps events and never orchestrates. The Visual
+Studio port runs the **same files**: keep them byte-identical and do not reimplement them in a
+host. `test/AcpLive.test.ts` (`COCKPIT_E2E=1`) runs a real Session on the real CLIs.
+
+Every bridged tab: the transcript is OURS and only a copy
+(`~/.claude/tootega/<engine>-sessions/<cwd>/`, outside `~/.claude/projects` so `claude --resume`
+is never offered another agent's id); nothing is priced (`StatsAggregator.unpriced` — the table
+is Claude Code's, and Antigravity and Copilot serve Claude models on their own plans); and an
+interrupted turn gets no `result`: the host already closed it, and a late one would close the
+next turn.
+
+Measured on agy 1.6.4 and copilot 1.0.129 (ACP):
+
+- **Plan mode has no approval request.** The agent saves its plan to a file of its own and ends
+  the turn; the bridge recognises that write (`planOfCall`), hides its card and raises the
+  `ExitPlanMode` approval itself. Copilot does not always save it where it can be seen, so its
+  answer is the plan then.
+- **ACP cannot cut a conversation.** A rewind cuts our transcript and the agent still remembers:
+  the bridge says so once, on the next resume, instead of pretending.
+- **A denial carries no text.** What the user typed is sent as the next prompt of the SAME turn,
+  and a turn may take several prompts (so does an approved plan) — the usage adds them up.
+- **Questions arrive as forms** (`elicitation/create`), shown as `AskUserQuestion`.
+- **Usage:** Antigravity reports each call exactly. Copilot reports only the context a call left
+  and the turn's total at its end, so its per-call numbers are estimates that add up to the
+  context (what the meter reads) and the turn's `result` carries the exact total.
+- **Models are a session option.** Copilot only lists them once the account's catalogue is
+  known, and a `--model` it does not know breaks every session of the process: the model goes
+  through the option, never the launch flag. Its effort, which has no option, is a launch flag.
+- **Copilot has no "accept edits"** and neither has a "don't ask": the bridge answers those
+  approvals itself. Antigravity's bypass is a flag of its process.
+- **Only Antigravity publishes limits a meter can read** (`agy usage --json`) and deletes a
+  conversation from the command line. Copilot's Usage panel shows the account only.
+- Messages sent while a turn runs are queued, not steered: ACP has no agreed way to do it.
+
+Measured on codex-cli 0.179.0:
 
 - **`agents.enabled=false` is the only switch that removes subagents.** `features.multi_agent` has
   no effect on models that declare the newer runtime. The two runtimes also announce a launch
@@ -81,12 +123,8 @@ them byte-identical and do not reimplement them in a host. Measured on codex-cli
   it would end the user's turn.
 - **On Windows with no Codex sandbox set up, `workspace-write` degrades to read-only**, and policy
   `never` then rejects even reads. That is why plan mode asks instead of using `never`.
-- **Our transcript is a copy** (`~/.claude/tootega/codex-sessions/<cwd>/`, outside
-  `~/.claude/projects` so `claude --resume` is never offered a Codex id). A rewind leaves a
-  `codex_rewind` line, applied with `thread/revert` on the next resume; a delete also calls
-  `thread/delete`.
-- An interrupted turn gets no `result`: the host already closed it, and a late one would close the
-  next turn.
+- A rewind leaves a `codex_rewind` line in our transcript, applied with `thread/revert` on the
+  next resume; a delete also calls `thread/delete`.
 
 **Primary channel with the engine:** `claude` in headless/streaming mode:
 

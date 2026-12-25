@@ -45,6 +45,10 @@ const SECTIONS: Omit<Section, 'title' | 'subtitle'>[] = [
       'effort',
       'codexModel',
       'codexEffort',
+      'antigravityModel',
+      'antigravityEffort',
+      'copilotModel',
+      'copilotEffort',
       'permissionMode',
       'allowAgents',
       'enableTodoTools',
@@ -84,7 +88,7 @@ const SECTIONS: Omit<Section, 'title' | 'subtitle'>[] = [
     id: 'advanced',
     icon: 'gear',
     // The agent itself is chosen in the panel, per tab. What stays here is where each CLI is.
-    keys: ['claudePath', 'codexPath', 'tootegaEnabled', 'tootegaPath', 'tootegaServer', 'debugLog', 'otel.enabled'],
+    keys: ['claudePath', 'codexPath', 'antigravityPath', 'copilotPath', 'tootegaEnabled', 'tootegaPath', 'tootegaServer', 'debugLog', 'otel.enabled'],
   },
 ];
 

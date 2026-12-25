@@ -335,7 +335,7 @@ export interface McpData {
 }
 
 export interface SessionConfig {
-  engine: string; // 'claude' | 'codex' | 'tootega' — which agent backs the active tab
+  engine: string; // 'claude' | 'codex' | 'antigravity' | 'copilot' | 'tootega' — which agent backs the active tab
   engines: string[];
   model: string; // valor selecionado ('default' = padrão do CLI)
   effort: string; // 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -452,7 +452,7 @@ export interface TabInfo {
   title: string;
   status: 'idle' | 'busy' | 'error';
   sessionId?: string; // the session's transcript id (matches SessionInfo.id)
-  engine?: string; // agent of this tab ('claude' | 'codex' | 'tootega'); absent = claude
+  engine?: string; // agent of this tab ('claude' | 'codex' | 'antigravity' | 'copilot' | 'tootega'); absent = claude
 }
 
 // Metadata of a vault credential (it never carries the secret value).

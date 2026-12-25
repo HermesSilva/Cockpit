@@ -185,6 +185,8 @@ export function activate(context: vscode.ExtensionContext): void {
         e.affectsConfiguration('tootega.tootegaEnabled') ||
         e.affectsConfiguration('tootega.claudePath') ||
         e.affectsConfiguration('tootega.codexPath') ||
+        e.affectsConfiguration('tootega.antigravityPath') ||
+        e.affectsConfiguration('tootega.copilotPath') ||
         e.affectsConfiguration('tootega.tootegaPath') ||
         e.affectsConfiguration('tootega.tootegaServer')
       ) {
@@ -206,7 +208,11 @@ export function activate(context: vscode.ExtensionContext): void {
         e.affectsConfiguration('tootega.effort') ||
         e.affectsConfiguration('tootega.permissionMode') ||
         e.affectsConfiguration('tootega.codexModel') ||
-        e.affectsConfiguration('tootega.codexEffort')
+        e.affectsConfiguration('tootega.codexEffort') ||
+        e.affectsConfiguration('tootega.antigravityModel') ||
+        e.affectsConfiguration('tootega.antigravityEffort') ||
+        e.affectsConfiguration('tootega.copilotModel') ||
+        e.affectsConfiguration('tootega.copilotEffort')
       ) {
         provider.applyDefaultsFromSettings();
       }

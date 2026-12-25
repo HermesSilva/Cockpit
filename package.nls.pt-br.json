@@ -1,5 +1,5 @@
 {
-  "ext.description": "Use Claude Code ou Codex CLI no VS Code com estatísticas de contexto e cache, limites da conta, diffs inline e modo de planejamento.",
+  "ext.description": "Quatro agentes de código, um cockpit: Claude Code, OpenAI Codex, Google Antigravity e GitHub Copilot lado a lado no VS Code, com timeline de ferramentas, aprovações, modo de planejamento, estatísticas de contexto e cache e limites da conta.",
   "view.cockpit.name": "Cockpit",
   "cmd.open": "Abrir Cockpit",
   "cmd.newSession": "Nova sessão",
@@ -21,11 +21,13 @@
   "cfg.tootegaEnabled": "Oferece o motor local Tootega Code no seletor Agente do painel. Desligado (o default), nada sobe o agente local. Exige o servidor do TootegaEngine no ar (serve.cmd).",
   "cfg.claudePath": "Caminho do executável do Claude Code CLI.",
   "cfg.codexPath": "Caminho do executável do Codex CLI ('codex' quando está no PATH).",
+  "cfg.antigravityPath": "Caminho do executável do Antigravity CLI ('agy' quando está no PATH; a pasta do instalador dele também é verificada).",
+  "cfg.copilotPath": "Caminho do executável do GitHub Copilot CLI ('copilot' quando está no PATH).",
   "cfg.tootegaPath": "Caminho do executável do agente Tootega (tools/agent.exe do build do TootegaEngine).",
   "cfg.tootegaServer": "Endereço do servidor do TootegaEngine com que o agente fala (host:porta). Suba com serve.cmd.",
   "cfg.language": "Idioma da UI. 'auto' segue o idioma do VS Code; cai para inglês.",
   "cfg.permissionMode": "Modo de permissão default passado ao CLI. Reflete (pré-seleciona) no combo Permission do painel; mude lá para sobrepor só a sessão atual.",
-  "cfg.allowAgents": "Libera o agente a criar subagentes e workflows, nas abas Claude e Codex. Desligado por padrão: eles rodam agentes paralelos extras e podem gastar muitos tokens. A mudança vale para todas as abas na próxima mensagem.",
+  "cfg.allowAgents": "Libera o agente a criar subagentes e workflows, nas abas Claude e Codex (Antigravity e Copilot não têm essa chave). Desligado por padrão: eles rodam agentes paralelos extras e podem gastar muitos tokens. A mudança vale para todas as abas na próxima mensagem.",
   "cfg.enableTodoTools": "Oferece as ferramentas de tarefas (TodoWrite, TaskCreate/Update/List) em todos os modelos. Desde o CLI 2.1.268 elas só existem até o Opus 4.7 / Sonnet 4.6, então nos modelos novos (Opus 5.5…) o painel de Tarefas fica vazio. Ligado, o CLI sobe com CLAUDE_CODE_ENABLE_TODO_TOOLS=1; abas abertas passam a usar na próxima mensagem.",
   "cfg.notifyOnComplete": "Mostra uma notificação quando o Claude termina um turno e o painel do Cockpit não está visível.",
   "cfg.showThinking": "Expande os blocos de raciocínio do Claude por padrão no chat.",
@@ -48,6 +50,10 @@
   "cfg.effort": "Esforço de raciocínio default para novas sessões. 'CLI default' usa o effortLevel do ~/.claude/settings.json. Reflete (pré-seleciona) no combo Effort do painel; mude lá para sobrepor só a sessão atual.",
   "cfg.codexModel": "Modelo padrão das abas Codex. 'default' usa o do próprio Codex (~/.codex/config.toml). O seletor Modelo do painel sobrepõe só a sessão atual.",
   "cfg.codexEffort": "Esforço de raciocínio padrão das abas Codex. 'default' usa o do modelo. Nem todo modelo tem todos os níveis.",
+  "cfg.antigravityModel": "Modelo padrão das abas Antigravity (por exemplo 'gemini-4-neon'). 'default' usa o do próprio Antigravity. O seletor Modelo do painel sobrepõe só a sessão atual.",
+  "cfg.antigravityEffort": "Nível de raciocínio padrão das abas Antigravity. 'default' usa o do modelo. Nem todo modelo tem todos os níveis.",
+  "cfg.copilotModel": "Modelo padrão das abas GitHub Copilot, com o id que o Copilot conhece. 'default' deixa o Copilot escolher. O seletor Modelo do painel sobrepõe só a sessão atual.",
+  "cfg.copilotEffort": "Esforço de raciocínio padrão das abas GitHub Copilot. 'default' usa o do modelo. Nem todo modelo tem todos os níveis.",
   "cfg.autoResumeLastSession": "Ao abrir uma pasta, retoma automaticamente a sessão mais recente dela (carrega o histórico). Desligue para sempre começar vazio.",
   "cfg.autosave": "Salva automaticamente um arquivo aberto antes do Claude ler ou escrever nele, para o agente trabalhar com o conteúdo atual."
 }

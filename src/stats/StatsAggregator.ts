@@ -58,8 +58,9 @@ interface Price {
 // rather than 0.1x input. Haiku 5.5 (2.1.293) is the first row with a long-prompt tier.
 // Fable/Mythos 5.2 (2.1.321) is cheaper than 5.1: $8/$40, cache read $0.20.
 const PRICES: { match: RegExp; price: Price }[] = [
-  // Codex reports no price and this table is Claude's: a GPT id must not fall into DEFAULT_PRICE.
-  { match: /^(?:gpt|codex)/i, price: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } },
+  // The other agents report no price and this table is Claude's: a GPT or Gemini id, or an
+  // agent that names no model at all, must not fall into DEFAULT_PRICE.
+  { match: /^(?:gpt|codex|gemini|copilot|antigravity)/i, price: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } },
   { match: /opus-5-5/i, price: { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 } },
   { match: /sonnet-5-5/i, price: { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 } },
   {
@@ -226,6 +227,18 @@ export class StatsAggregator {
   private curRead = 0;
 
   private sessionCostUsd = 0;
+
+  /**
+   * Set on a tab of another vendor's agent (Codex, Antigravity, Copilot). None reports a price,
+   * and the table here is Claude Code's: an id it happens to know — Antigravity and Copilot
+   * serve Claude models too, on their own plans — would be priced as if it were billed by
+   * Anthropic. On such a tab nothing is priced, whatever the model is called.
+   */
+  unpriced = false;
+
+  private price(promptTokens = 0, speed?: string): Price {
+    return this.unpriced ? { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } : priceFor(this.model, promptTokens, speed);
+  }
   private lastTurnCostUsd = 0;
   private lastTurnHitRate = 0; // cr/total of the last consolidated turn
   private costIsEstimate = true;
@@ -675,7 +688,7 @@ export class StatsAggregator {
       this.outputTokens += out;
       this.curInput = this.curCreate = this.curRead = this.curOutput = 0;
 
-      const p = priceFor(this.model, this.contextUsed, u.speed);
+      const p = this.price(this.contextUsed, u.speed);
       const turnCost =
         (inp * p.input + cw * p.cacheWrite + cr * p.cacheRead + out * p.output) / 1_000_000;
       if (this.costIsEstimate) {
@@ -927,8 +940,8 @@ export class StatsAggregator {
     const hit = promptTotal > 0 ? read / promptTotal : 0;
 
     // Cache savings: what it would cost if the read tokens had been normal input.
-    const p = priceFor(this.model);
-    const cacheSavingsUsd = read > 0 ? (read * (p.input - p.cacheRead)) / 1_000_000 : undefined;
+    const p = this.price();
+    const cacheSavingsUsd = read > 0 && p.input > 0 ? (read * (p.input - p.cacheRead)) / 1_000_000 : undefined;
 
     // Tool acceptance (only included when there were decisions).
     const toolAcceptance: ToolDecision[] | undefined =

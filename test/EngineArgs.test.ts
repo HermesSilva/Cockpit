@@ -88,11 +88,14 @@ describe('argumentos do Claude CLI', () => {
 });
 
 describe('argumentos da ponte do Codex', () => {
-  type Codex = { codexArgs: () => string[]; engineEnv: () => NodeJS.ProcessEnv; tempFiles: string[] };
-  const codexOf = (opts = {}) =>
-    new CliProcessManager({
+  type Codex = { bridgeArgs: (engine: string) => string[]; codexArgs: () => string[]; engineEnv: () => NodeJS.ProcessEnv; tempFiles: string[] };
+  const codexOf = (opts = {}) => {
+    const cli = new CliProcessManager({
       claudePath: 'codex', cwd: 'D:/my proj', engine: 'codex', bridgePath: 'C:/ext/codex-bridge.js', ...opts,
     } as never) as unknown as Codex;
+    cli.codexArgs = () => cli.bridgeArgs('codex');
+    return cli;
+  };
 
   it('passa modelo, esforco, modo e a conversa a retomar', () => {
     const a = codexOf({ model: 'gpt-5.5', effort: 'low', permissionMode: 'plan', resumeSessionId: 't1' }).codexArgs();
@@ -118,5 +121,27 @@ describe('argumentos da ponte do Codex', () => {
     const text = fs.readFileSync(a[a.indexOf('--instructions-file') + 1], 'utf8');
     expect(text).toBe('QUIETO\n\nEXTRA');
     for (const f of cli.tempFiles) fs.rmSync(f, { force: true });
+  });
+});
+
+describe('arguments of the ACP bridge (Antigravity, Copilot)', () => {
+  type Bridged = { bridgeArgs: (engine: string) => string[] };
+  const argsOf = (engine: string, opts = {}) =>
+    (new CliProcessManager({
+      claudePath: 'C:/bin/agy.exe', cwd: 'D:/my proj', engine, bridgePath: 'C:/ext/acp-bridge.js', ...opts,
+    } as never) as unknown as Bridged).bridgeArgs(engine);
+
+  it('names the agent and its CLI, which the Codex bridge takes as one flag', () => {
+    const a = argsOf('antigravity');
+    expect(a.slice(0, 5)).toEqual(['C:/ext/acp-bridge.js', '--agent', 'antigravity', '--cli', 'C:/bin/agy.exe']);
+    expect(argsOf('copilot')[2]).toBe('copilot');
+    expect(a).not.toContain('--codex');
+  });
+
+  it('passes the same settings as any bridged tab', () => {
+    const a = argsOf('copilot', { model: 'gpt-5.5', effort: 'high', permissionMode: 'acceptEdits', resumeSessionId: 's1', transcriptDir: 'T' });
+    for (const [flag, v] of [['--cwd', 'D:/my proj'], ['--model', 'gpt-5.5'], ['--effort', 'high'], ['--mode', 'acceptEdits'], ['--resume', 's1'], ['--transcript-dir', 'T']]) {
+      expect(a[a.indexOf(flag) + 1]).toBe(v);
+    }
   });
 });

@@ -348,9 +348,9 @@ describe('Session — motor por aba', () => {
     return new Session({
       emit: () => {}, onBusy: () => {}, onResult: () => {}, onInteraction: () => {}, onInit: () => {},
       onAuthRequired: () => {}, fileText: () => undefined, claudePath: (e) => e ?? 'claude', cwd: () => '/tmp/proj',
-      settings: () => ({ model: 'opus', effort: 'max', permission: 'default', allowAgents: false, codexModel: 'gpt-5.5', codexEffort: 'low' }),
+      settings: () => ({ model: 'opus', effort: 'max', permission: 'default', allowAgents: false, bridged: { codex: { model: 'gpt-5.5', effort: 'low' }, antigravity: { model: 'gemini-4-neon' } } }),
       askLanguage: () => 'en', extraSystemPrompt: () => undefined, quietPrompt: () => undefined,
-      codexBridge: () => ({ bridgePath: 'B', transcriptDir: 'T' }),
+      bridge: (engine: string) => ({ bridgePath: 'B', transcriptDir: `T-${engine}` }),
       ...over,
     });
   }
@@ -363,7 +363,21 @@ describe('Session — motor por aba', () => {
     b.send('y');
     expect(spawns[0].opts).toMatchObject({ engine: 'claude', claudePath: 'claude', model: 'opus', effort: 'max' });
     expect(spawns[0].opts.bridgePath).toBeUndefined();
-    expect(spawns[1].opts).toMatchObject({ engine: 'codex', claudePath: 'codex', model: 'gpt-5.5', effort: 'low', bridgePath: 'B', transcriptDir: 'T' });
+    expect(spawns[1].opts).toMatchObject({ engine: 'codex', claudePath: 'codex', model: 'gpt-5.5', effort: 'low', bridgePath: 'B', transcriptDir: 'T-codex' });
+  });
+
+  it('every bridged agent gets its own bridge folder and defaults', () => {
+    const a = engineSession();
+    const b = engineSession();
+    a.setEngine('antigravity');
+    b.setEngine('copilot');
+    a.send('x');
+    b.send('y');
+    expect(spawns[0].opts).toMatchObject({ engine: 'antigravity', claudePath: 'antigravity', model: 'gemini-4-neon', transcriptDir: 'T-antigravity' });
+    expect(spawns[0].opts.effort).toBeUndefined();
+    // No default configured for it: the agent's own model and effort.
+    expect(spawns[1].opts).toMatchObject({ engine: 'copilot', transcriptDir: 'T-copilot' });
+    expect(spawns[1].opts.model).toBeUndefined();
   });
 
   it('trocar de motor nao leva id de conversa nem modelo do outro', () => {

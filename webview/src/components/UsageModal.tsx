@@ -5,6 +5,7 @@ import type { Translator } from '../i18n';
 import type {
   UsageData,
   UsageBucket,
+  PlanBucket,
   UsageSlice,
   UsageAttribution,
   OtelStats,
@@ -138,6 +139,19 @@ export function UsageModal({ t, locale, usage, engine, onClose, onManage, onEnab
               )}
               {usage.buckets.weeklyScoped?.map((b) => (
                 <Meter key={b.label} t={t} locale={locale} label={t('usage.weeklyModel', b.label)} tone="cool" live={live} b={b} />
+              ))}
+              {/* Quotas counted over the plan's billing period, each named for what it counts. */}
+              {usage.buckets.plan?.map((b) => (
+                <Meter
+                  key={b.kind}
+                  t={t}
+                  locale={locale}
+                  label={quotaLabel(t, b.kind)}
+                  tone={b.kind === 'overage' ? 'cool' : 'warm'}
+                  live={live}
+                  b={b}
+                  detail={quotaDetail(t, locale, b)}
+                />
               ))}
               {!live && (
                 <div className="usage-est-note">
@@ -494,6 +508,7 @@ function Meter({
   tone,
   live,
   b,
+  detail,
 }: {
   t: Translator;
   locale: string;
@@ -501,6 +516,8 @@ function Meter({
   tone: 'warm' | 'cool';
   live: boolean;
   b?: UsageBucket;
+  /** What the percentage is of ("3 of 1,500 used"), when the quota is counted. */
+  detail?: string;
 }) {
   const pct = b?.usedPct;
   const known = typeof pct === 'number';
@@ -523,9 +540,26 @@ function Meter({
           style={{ width: `${w}%` }}
         />
       </div>
-      {b?.resetsAt && <div className="usage-meter-sub">{t('usage.resetsIn', relReset(b.resetsAt, locale))}</div>}
+      {(detail || b?.resetsAt) && (
+        <div className="usage-meter-sub">
+          {[detail, b?.resetsAt && t('usage.resetsIn', relReset(b.resetsAt, locale))].filter(Boolean).join(' · ')}
+        </div>
+      )}
     </div>
   );
+}
+
+/** A plan quota by the name its vendor's own panel gives it; one we do not know keeps its id. */
+function quotaLabel(t: Translator, kind: string): string {
+  if (kind === 'premium_interactions') return t('usage.quota.credits');
+  if (kind === 'overage') return t('usage.quota.overage');
+  if (kind === 'chat') return t('usage.quota.chat');
+  if (kind === 'completions') return t('usage.quota.completions');
+  return kind;
+}
+
+function quotaDetail(t: Translator, locale: string, b: PlanBucket): string | undefined {
+  return b.limit ? t('usage.quota.used', fmtInt(b.used ?? 0, locale), fmtInt(b.limit, locale)) : undefined;
 }
 
 function authLabel(m?: string): string {

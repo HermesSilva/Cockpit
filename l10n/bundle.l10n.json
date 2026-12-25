@@ -4,6 +4,7 @@
   "Agent interrupted.": "Agent interrupted.",
   "File not found: {0}": "File not found: {0}",
   "{0} finished responding.": "{0} finished responding.",
+  "Fix skills": "Fix skills",
   "Real usage tracking enabled. Run an interactive `claude` session once to populate it.": "Real usage tracking enabled. Run an interactive `claude` session once to populate it.",
   "Real usage tracking disabled.": "Real usage tracking disabled.",
   "Real usage tracking is Windows-only for now.": "Real usage tracking is Windows-only for now.",

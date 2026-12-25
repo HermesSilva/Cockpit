@@ -150,6 +150,30 @@ export interface SkillState {
 }
 
 /**
+ * What a SKILL.md on disk breaks. Each rule is the strictest limit one of the supported agents
+ * enforces; the host measures (`SkillValidation`), the Hub words it.
+ */
+export type SkillRule =
+  | 'frontmatter' // no YAML frontmatter opening on the first line
+  | 'name-missing'
+  | 'name-length'
+  | 'name-format' // not lowercase letters, digits and single hyphens
+  | 'name-folder' // differs from the name of its folder
+  | 'description-missing'
+  | 'description-length'
+  | 'listing-length' // description + when_to_use
+  | 'compatibility-length'
+  | 'body-size';
+
+export interface SkillIssue {
+  skill: string; // the folder's name
+  file: string; // the SKILL.md, absolute
+  rule: SkillRule;
+  value?: number; // what was measured, when the rule is a limit
+  limit?: number;
+}
+
+/**
  * Contexto injetado por um HOOK (`system/hook_response`), agrupado por hook. Vale para
  * qualquer hook — o texto entra no prompt e pesa, seja skill ou não. Quando o texto casa
  * com o corpo de um SKILL.md em disco, `skill` diz qual (inferência, rotulada na UI).
@@ -223,6 +247,15 @@ export interface UsageBucket {
 export interface ScopedBucket extends UsageBucket {
   label: string; // display_name do escopo (ex.: "Fable", "Sonnet")
 }
+/**
+ * A quota the plan counts in requests over its billing period (GitHub Copilot's monthly credits).
+ * Neither of the Claude windows: `kind` is the quota's id at the vendor, and the panel names it.
+ */
+export interface PlanBucket extends UsageBucket {
+  kind: string; // 'premium_interactions' | 'chat' | 'completions' | 'overage' | …
+  used?: number;
+  limit?: number;
+}
 /** A slice of the usage breakdown (per model or per source). */
 export interface UsageSlice {
   key: string; // id do modelo, ou 'main' | 'subagent'
@@ -271,7 +304,8 @@ export interface UsageData {
   account: UsageAccount;
   // fiveHour = current session window; sevenDay = weekly "all models";
   // weeklyScoped = per-model weekly windows (e.g. Fable), labelled by the server.
-  buckets: { fiveHour?: UsageBucket; sevenDay?: UsageBucket; weeklyScoped?: ScopedBucket[] };
+  // plan = quotas counted over the plan's billing period (an agent with no such windows).
+  buckets: { fiveHour?: UsageBucket; sevenDay?: UsageBucket; weeklyScoped?: ScopedBucket[]; plan?: PlanBucket[] };
   source: 'api' | 'statusline' | 'stream' | 'estimate'; // origin of the %
   // Why the real source is unavailable (HTTP 401, timeout, …). Only set when `source` fell
   // back to 'estimate' — technical code, shown as a suffix of the estimate note.
@@ -534,7 +568,7 @@ type HostMsg =
   // and lists what each process is doing (label) so the user is aware.
   | { kind: 'background'; tasks: BackgroundTask[] }
   | { kind: 'error'; message: string }
-  | { kind: 'sessions'; sessions: SessionInfo[]; cwd: string; migrationCwd?: string; migration?: 'offer' | 'blocked' | 'failed' | 'done' }
+  | { kind: 'sessions'; sessions: SessionInfo[]; cwd: string; migrationCwd?: string; migration?: 'offer' | 'blocked' | 'failed' | 'done'; skillIssues?: SkillIssue[] }
   | { kind: 'slashCommands'; commands: string[] }
   | { kind: 'slashMeta'; meta: Record<string, SlashCmdMeta> }
   | { kind: 'slashResearching'; busy: boolean }
@@ -550,6 +584,9 @@ type HostMsg =
   | { kind: 'voiceCorrected'; text: string } // ditado: texto corrigido (libera o input)
   | { kind: 'voiceCorrectError' } // dictation: correction failed (keeps the original, unblocks)
   | { kind: 'draftRestore'; text: string } // restores the draft/dictation after a renderer reload/crash
+  // A request the host wrote and the user allowed (fixing the skills): the conversation's own
+  // panel sends it as if it had been typed, so it goes through everything a typed one does.
+  | { kind: 'submitPrompt'; text: string }
   | { kind: 'voiceDict'; data: VoiceDictData } // the account's dictation dictionary (answer to the modal)
   | { kind: 'voiceReady' } // dictation: WS open + mic actually capturing (you may speak)
   | { kind: 'voiceTranscript'; text: string; isFinal: boolean } // dictation: partial/final transcription
@@ -734,6 +771,8 @@ export type WebviewToHost =
   | { kind: 'setKeepCacheAlive'; value: boolean } // liga/desliga o keep-alive do cache desta aba
   | { kind: 'openEditor' }
   | { kind: 'migrateInstructions'; cwd: string }
+  // The Hub: the user allowed the agent of the active tab to fix the skills that break a limit.
+  | { kind: 'fixSkills' }
   | { kind: 'openFolder'; path: string }
   | { kind: 'taskDuration'; type: string; ms: number } // task duration sample (gauge)
   | { kind: 'rewind'; index: number } // rewinds the conversation to the (index)-th user prompt, removing it

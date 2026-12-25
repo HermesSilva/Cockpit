@@ -83,6 +83,7 @@ import type { LimitWindow, HostToWebview, WebviewToHost, TabInfo, UsageBucket, S
 import { Session, type SessionHooks } from '../session/Session';
 import { BgTerminals } from './BgTerminals';
 import { inspectInstructions, migrateInstructions } from './InstructionMigration';
+import { inspectSkills, skillFixPrompt } from './SkillValidation';
 import { resolveLocale } from '../i18n/host';
 import { researchCommands } from '../cli/SlashCommandResearch';
 import { getLatestCliVersion, CLAUDE_PKG } from '../cli/CliVersion';
@@ -152,6 +153,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   // Draft/dictation mirrored per tab (loss prevention): it lives in the HOST, which survives
   // the renderer's death (blank screen). Re-injected into the webview on (re)mount.
   private draftByTab = new Map<string, string>();
+  // A request the host wrote for a tab it has just opened (fixing the skills). It is handed to
+  // the tab's own panel when that panel mounts, which sends it as a typed prompt.
+  private pendingPrompt = new Map<string, string>();
   private tabOrder: string[] = [];
   private activeTab = '';
   // Last session whose panel the user closed (for "reopen closed").
@@ -1220,7 +1224,26 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     sessions.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
     const migration = folder?.scheme === 'file' ? result ?? inspectInstructions(cwd) : undefined;
-    this.post({ kind: 'sessions', sessions, cwd, migration });
+    this.post({ kind: 'sessions', sessions, cwd, migration, skillIssues: inspectSkills(cwd) });
+  }
+
+  /**
+   * The user allowed it in the Hub: a new conversation with the active tab's agent, opened on
+   * the request to fix the skills. Measured again here, so the agent is told what is on disk
+   * now and not what the Hub last showed.
+   */
+  private fixSkills(): void {
+    const issues = inspectSkills(this.workspaceCwd());
+    if (issues.length === 0) {
+      this.sendSessions();
+      return;
+    }
+    this.openNewTab();
+    this.setTabTitle(this.activeTab, vscode.l10n.t('Fix skills'));
+    this.pendingPrompt.set(
+      this.activeTab,
+      skillFixPrompt(issues, resolveLocale() === 'pt-BR' ? 'Brazilian Portuguese' : undefined),
+    );
   }
 
   /** Lists plugins + marketplaces and sends them to the modal. force = re-validate URLs (Haiku). */
@@ -1333,13 +1356,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   /** The Usage modal of a bridged tab: the agent's own account and limits, from the agent itself. */
   private async sendBridgedUsage(engine: BridgedEngine): Promise<void> {
     const r = await this.askBridge(engine, 'usage');
-    const { fiveHour, sevenDay, weeklyScoped, error, ...account } = r ?? { loggedIn: false, error: engine };
-    const live = !!(fiveHour || sevenDay);
+    const { fiveHour, sevenDay, weeklyScoped, planBuckets, error, ...account } = r ?? { loggedIn: false, error: engine };
+    const live = !!(fiveHour || sevenDay || planBuckets?.length);
     this.post({
       kind: 'usageData',
       data: {
         account,
-        buckets: { fiveHour, sevenDay, weeklyScoped },
+        buckets: { fiveHour, sevenDay, weeklyScoped, plan: planBuckets },
         source: live ? 'api' : 'estimate',
         sourceError: live ? undefined : error,
         trackingEnabled: true, // nothing to install: the limits come from the agent or not at all
@@ -2780,6 +2803,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           if (bs && !(bs.sessionId ?? bs.resumeId) && webview) {
             this.trySend(webview, { kind: 'history', items: [], tab: bound });
           }
+          // After "loaded, empty", or the loader would replace the prompt it is about to show.
+          const prompt = this.pendingPrompt.get(bound);
+          if (prompt && webview) {
+            this.pendingPrompt.delete(bound);
+            this.trySend(webview, { kind: 'submitPrompt', text: prompt, tab: bound });
+          }
         }
         if (bound) this.primeCommands(bound); // loads slash commands without waiting for the first send
         // Recupera o rascunho/ditado espelhado (ex.: tela branca durante o ditado).
@@ -2952,6 +2981,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
         break;
       }
+      case 'fixSkills':
+        if (webview === this.hubView?.webview) this.fixSkills();
+        break;
       case 'listSessions':
         this.sendSessions();
         break;

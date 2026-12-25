@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import type { Translator } from '../i18n';
 import { agentInfo } from '../util/engines';
-import type { StatsSnapshot, SessionConfig, SessionInfo } from '../../../shared/protocol';
+import type { StatsSnapshot, SessionConfig, SessionInfo, SkillIssue } from '../../../shared/protocol';
+import { SkillCheck } from './SkillCheck';
 import { fmtInt, fmtPct, fmtCompact, fmtBytes, fmtDuration, fmtUsdShort } from '../util/format';
 import type { TooltipRow } from './Tooltip';
 import { Controls } from './Controls';
@@ -38,6 +39,7 @@ interface Props {
   cwd?: string;
   migrationCwd?: string;
   migration?: 'offer' | 'blocked' | 'failed' | 'done';
+  skillIssues?: SkillIssue[];
   activeSessionId?: string;
   busySessions?: Set<string>; // sessionIds with a turn in progress → spinner on the card
   onNewSession: () => void;
@@ -84,6 +86,7 @@ export function HubView({
   cwd,
   migration,
   migrationCwd = cwd,
+  skillIssues,
   activeSessionId,
   busySessions,
   onNewSession,
@@ -138,6 +141,7 @@ export function HubView({
           </div>
         </section>
       )}
+      <SkillCheck t={t} issues={skillIssues} canFix={!cliMissing && loggedIn} />
       <header className="hub-head">
         <svg className="hub-logo" width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <g fill="#ff7a18">

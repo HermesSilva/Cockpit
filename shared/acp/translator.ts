@@ -456,6 +456,64 @@ export function rateLimitEvents(buckets: QuotaBucket[]): Obj[] {
   return out;
 }
 
+/** One entry of Copilot's `account.getQuota`, keyed there by the quota's id. */
+export interface CopilotQuota {
+  isUnlimitedEntitlement?: boolean;
+  entitlementRequests?: number;
+  usedRequests?: number;
+  remainingPercentage?: number;
+  overage?: number;
+  overageEntitlement?: number;
+  overageAllowedWithExhaustedQuota?: boolean;
+  resetDate?: string;
+  hasQuota?: boolean;
+}
+
+/** The quota the agent spends comes first; the others are the plan's, shown after it. */
+const QUOTA_ORDER = ['premium_interactions', 'chat', 'completions'];
+
+/**
+ * Copilot's quota → the plan meters of the Usage panel. Copilot counts requests over the plan's
+ * billing period, which is neither of the Claude windows: each quota keeps its own id as `kind`
+ * and the panel names it. One with no ceiling, or that the plan does not have, has no meter; the
+ * budget for going over the main one is a meter of its own.
+ */
+export function planBuckets(snapshots: unknown): Obj[] {
+  const all = asObj(snapshots);
+  const rank = (id: string) => (QUOTA_ORDER.indexOf(id) + 1 || QUOTA_ORDER.length + 1);
+  const part = (v: number) => Math.min(1, Math.max(0, v));
+  const out: Obj[] = [];
+  for (const id of Object.keys(all).sort((a, b) => rank(a) - rank(b))) {
+    const q = all[id] as CopilotQuota;
+    const limit = num(q?.entitlementRequests);
+    if (!q || q.isUnlimitedEntitlement || q.hasQuota === false || limit <= 0) continue;
+    const used = num(q.usedRequests);
+    const resetsAt = str(q.resetDate) || undefined;
+    out.push({
+      kind: id,
+      usedPct: part(typeof q.remainingPercentage === 'number' ? 1 - q.remainingPercentage / 100 : used / limit),
+      used,
+      limit,
+      resetsAt,
+    });
+    const extra = num(q.overageEntitlement);
+    if (extra > 0 && q.overageAllowedWithExhaustedQuota) {
+      out.push({ kind: 'overage', usedPct: part(num(q.overage) / extra), used: num(q.overage), limit: extra, resetsAt });
+    }
+  }
+  return out;
+}
+
+/** The plan of a Copilot account, in the word its vendor sells it by ("pro" → "GitHub Copilot Pro"). */
+export function copilotPlan(user: unknown): string | undefined {
+  const u = asObj(user);
+  if (str(u.access_type_sku).startsWith('free_')) return 'free';
+  const plan = str(u.copilot_plan);
+  if (plan === 'individual') return 'pro';
+  if (plan === 'individual_pro') return 'pro+';
+  return plan || undefined;
+}
+
 // ---- the stream ----
 
 interface OpenMessage {

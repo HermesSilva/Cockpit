@@ -2,8 +2,8 @@
 // Extension Development Host as run-dev) and runs suite.cjs inside it.
 // usage: npm run build && node test/integration/runTest.mjs
 // On Linux it needs a display: xvfb-run -a node test/integration/runTest.mjs
-import { runTests } from '@vscode/test-electron';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { runTests, downloadAndUnzipVSCode } from '@vscode/test-electron';
+import { mkdtempSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +18,17 @@ writeFileSync(join(workspace, 'README.md'), '# integration workspace\n');
 delete process.env.ELECTRON_RUN_AS_NODE;
 
 try {
+  // test-electron expects macOS's binary at Contents/MacOS/Electron; newer builds renamed it.
+  // Resolve the executable that actually is in that folder instead of trusting the guess.
+  let vscodeExecutablePath = await downloadAndUnzipVSCode(process.env.VSCODE_VERSION || 'stable');
+  if (!existsSync(vscodeExecutablePath) && process.platform === 'darwin') {
+    const macos = dirname(vscodeExecutablePath);
+    const found = readdirSync(macos).filter((f) => !f.startsWith('.'));
+    console.log(`[integration] ${vscodeExecutablePath} missing; Contents/MacOS has: ${found.join(', ')}`);
+    if (found.length) vscodeExecutablePath = join(macos, found.find((f) => /code|electron/i.test(f)) ?? found[0]);
+  }
   await runTests({
-    version: process.env.VSCODE_VERSION || 'stable',
+    vscodeExecutablePath,
     extensionDevelopmentPath: root,
     extensionTestsPath: join(here, 'suite.cjs'),
     launchArgs: [workspace, '--disable-extensions', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust'],

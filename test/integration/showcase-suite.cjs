@@ -212,18 +212,18 @@ async function captureLinux(out) {
 
 /**
  * Linux under Xvfb has no window manager, so "maximized" means nothing and the window keeps
- * Electron's default size. Size the native window through the browser target instead.
+ * Electron's default size. xdotool sizes the X11 window directly (the workflow installs it).
  */
 async function sizeWindow(width, height) {
-  const version = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json();
-  const page = (await targets()).find((t) => t.type === 'page' && /workbench/.test(t.url));
-  if (!version.webSocketDebuggerUrl || !page) return;
-  const b = await connect(version.webSocketDebuggerUrl);
-  const { windowId } = await b.send('Browser.getWindowForTarget', { targetId: page.id });
-  await b.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-  await b.send('Browser.setWindowBounds', { windowId, bounds: { left: 0, top: 0, width, height } });
-  b.close();
-  await sleep(1000);
+  try {
+    const ids = execFileSync('xdotool', ['search', '--onlyvisible', '--class', 'code'], { encoding: 'utf8' })
+      .split(/\s+/).filter(Boolean);
+    for (const id of ids) execFileSync('xdotool', ['windowmove', id, '0', '0', 'windowsize', id, String(width), String(height)]);
+    log(`sized ${ids.length} window(s) to ${width}x${height}`);
+    await sleep(1500);
+  } catch (err) {
+    log(`could not size the window: ${err.message}`);
+  }
 }
 
 // ---- the run -------------------------------------------------------------------------------

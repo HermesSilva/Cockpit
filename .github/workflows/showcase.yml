@@ -1,0 +1,83 @@
+# One showcase screenshot per OS: the Cockpit at work inside a real VS Code window, with that
+# OS's own window chrome, answered by the REAL claude CLI (spends a little of the account's
+# quota — so it runs on demand, and on PRs that touch the showcase itself).
+# Output: the "showcase-<OS>" artifacts. Copy the PNGs into images/ by hand after a look.
+name: showcase
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'test/integration/showcase*'
+      - '.github/workflows/showcase.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  showcase:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-2025, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - name: Needs the token
+        if: env.CLAUDE_CODE_OAUTH_TOKEN == ''
+        run: |
+          echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set: the showcase needs the real claude CLI."
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+      - name: Screen 1920x1080 (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install displayplacer
+          id=$(displayplacer list | awk '/Persistent screen id:/{print $4; exit}')
+          displayplacer "id:$id res:1920x1080 scaling:off"
+          sleep 3; displayplacer list | grep -E '^Resolution:'
+      - name: Screen 1920x1080 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "Set-DisplayResolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+
+      - name: Install the Claude Code CLI (macOS/Linux)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install the Claude Code CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          "$env:USERPROFILE\.local\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Showcase (macOS/Windows)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          claude --version
+          node test/integration/showcase.mjs "$RUNNER_TEMP/showcase/Cockpit ${{ runner.os }}.png"
+      - name: Showcase (Linux, Xvfb 1920x1080)
+        if: runner.os == 'Linux'
+        run: |
+          claude --version
+          xvfb-run -a -s "-screen 0 1920x1080x24" node test/integration/showcase.mjs "$RUNNER_TEMP/showcase/Cockpit Linux.png"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: showcase-${{ runner.os }}
+          path: ${{ runner.temp }}/showcase/*.png

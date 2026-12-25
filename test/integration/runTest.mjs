@@ -3,7 +3,7 @@
 // usage: npm run build && node test/integration/runTest.mjs
 // On Linux it needs a display: xvfb-run -a node test/integration/runTest.mjs
 import { runTests, downloadAndUnzipVSCode } from '@vscode/test-electron';
-import { mkdtempSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
 const workspace = mkdtempSync(join(tmpdir(), 'cockpit-it-'));
 writeFileSync(join(workspace, 'README.md'), '# integration workspace\n');
+// Same theme as the README images (scripts/screenshots uses Dark+), a clean window.
+mkdirSync(join(workspace, '.vscode'));
+writeFileSync(join(workspace, '.vscode', 'settings.json'), JSON.stringify({
+  'workbench.colorTheme': 'Default Dark+',
+  'workbench.startupEditor': 'none',
+  'workbench.tips.enabled': false,
+  'chat.commandCenter.enabled': false,
+}, null, 2));
 
 // Launched from inside VS Code (its terminal, an agent), this variable is inherited and would
 // start the downloaded Code as plain Node, which then tries to `require` the workspace path.

@@ -66,8 +66,11 @@ function findGitBash(): boolean {
 function detectEnv(): Env {
   if (cached) return cached;
   if (process.platform !== 'win32') {
+    // Git Bash and WSL are Windows things: on macOS/Linux the login shell IS the POSIX shell,
+    // and a table row about "Git Bash" there would send the agent after a shell that is not
+    // installed (CI caught it: the expanded prompt on macOS listed one).
     const shell = path.basename(process.env.SHELL ?? 'bash');
-    cached = { defaultShell: shell, gitBash: true, winPathStyle: 'POSIX (/home/...)' };
+    cached = { defaultShell: shell, gitBash: false, winPathStyle: 'POSIX (/home/...)' };
     return cached;
   }
   // pwsh 7+ quando instalado; senão o Windows PowerShell 5.1 que vem com o SO.
@@ -116,6 +119,7 @@ export function buildVars(cwd: string, env: Env = detectEnv()): Vars {
     defaultShell: env.defaultShell,
     psVersion: env.psVersion,
     winPathStyle: env.winPathStyle,
+    projectPath: cwd,
     projectPathWin: cwd,
     projectPathGitBash: env.gitBash ? toGitBashPath(cwd) : undefined,
     projectPathWsl: env.wsl ? toWslPath(cwd) : undefined,
@@ -125,7 +129,42 @@ export function buildVars(cwd: string, env: Env = detectEnv()): Vars {
       : undefined,
     os: `${os.type()} ${os.release()}`,
     tempDir: os.tmpdir(),
+    // macOS ships the BSD userland: the GNU flags an agent reaches for by habit fail there.
+    bsdRow:
+      process.platform === 'darwin'
+        ? 'macOS usa o userland BSD, não o GNU: `sed -i \'\'`, sem `readlink -f`, `date -v` em vez de `date -d`, `stat -f`.'
+        : undefined,
   };
+}
+
+/**
+ * The published default of `tootega.systemPrompt.text` describes a Windows machine
+ * (PowerShell as default, Git Bash, WSL, `$env:TEMP`). On macOS/Linux, while the user keeps
+ * that default, this POSIX template replaces it — the setting has a single default for every
+ * OS, so the platform choice happens here. A customized text is always used as written.
+ */
+export const POSIX_DEFAULT_TEMPLATE = [
+  '- **SHELL: ${defaultShell} É O INTERPRETADOR (diretiva-raiz, binária, soberana sobre execução',
+  '  de comando).** Esta máquina é ${os}; todo comando roda em ${defaultShell}, um shell POSIX.',
+  '',
+  '  | Shell | Quando | Projeto | Temp | Heredoc |',
+  '  |-------|--------|---------|------|---------|',
+  '  | ${defaultShell} (DEFAULT) | tudo | ${projectPath} | ${tempDir} | ok |',
+  '',
+  '  Sintaxe POSIX e caminhos POSIX (/Users/..., /home/...). Nada de C:\\..., $env:VAR,',
+  '  PowerShell ou Git Bash: não existem aqui. Temp = ${tempDir} (ou $TMPDIR). Script',
+  '  multi-linha: heredoc, ou grava um arquivo (.sh/.js/.py) e executa pelo caminho. UTF-8 é o padrão.',
+  '  ${bsdRow}',
+].join('\n');
+
+/** The template to expand on this platform: see POSIX_DEFAULT_TEMPLATE. */
+export function platformTemplate(
+  text: string,
+  publishedDefault: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === 'win32' || !publishedDefault) return text;
+  return text.trim() === publishedDefault.trim() ? POSIX_DEFAULT_TEMPLATE : text;
 }
 
 const PLACEHOLDER = /\$\{([A-Za-z][\w]*)\}/g;
@@ -157,8 +196,12 @@ export function expandTemplate(text: string, vars: Vars): string {
  * Texto final para o `--append-system-prompt`. Devolve `undefined` quando não há nada
  * a injetar (desligado, vazio, ou o template inteiro caiu na validação).
  */
-export function buildSystemPrompt(text: string | undefined, cwd: string): string | undefined {
+export function buildSystemPrompt(
+  text: string | undefined,
+  cwd: string,
+  publishedDefault?: string,
+): string | undefined {
   if (!text || !text.trim()) return undefined;
-  const out = expandTemplate(text, buildVars(cwd));
+  const out = expandTemplate(platformTemplate(text, publishedDefault), buildVars(cwd));
   return out || undefined;
 }

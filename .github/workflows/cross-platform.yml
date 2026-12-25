@@ -143,3 +143,15 @@ jobs:
         run: |
           claude --version
           npx vitest run test/SystemPromptLive.test.ts test/SkillsLive.test.ts
+      - name: Real VS Code screenshots with the signed-in CLI (macOS)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != '' && runner.os == 'macOS'
+        env:
+          COCKPIT_SCREENSHOT_DIR: ${{ runner.temp }}/vscode-shots
+        run: |
+          npm run build
+          node test/integration/runTest.mjs
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CLAUDE_CODE_OAUTH_TOKEN != '' && runner.os == 'macOS'
+        with:
+          name: vscode-macOS
+          path: ${{ runner.temp }}/vscode-shots

@@ -10,6 +10,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { platformTemplate } from '../cli/SystemPromptTemplate';
 
 type FieldType = 'boolean' | 'number' | 'string' | 'enum' | 'multiline';
 
@@ -189,7 +190,11 @@ function buildCatalog(extensionPath: string): { sections: Section[]; fields: Fie
       type,
       label,
       description,
-      default: def.default,
+      // The system prompt's published default describes Windows; elsewhere show the template
+      // that is really used (platformTemplate), so "reset" and the editor agree with the agent.
+      default: fullKey === 'tootega.systemPrompt.text' && typeof def.default === 'string'
+        ? platformTemplate(def.default, def.default)
+        : def.default,
       enum: def.enum,
       enumLabels,
       min: typeof def.minimum === 'number' ? def.minimum : undefined,
@@ -279,6 +284,9 @@ export class SettingsPanel {
     const cfg = this.cfg();
     const out: Record<string, unknown> = {};
     for (const f of fields) out[f.key] = cfg.get(f.short);
+    const sp = 'tootega.systemPrompt.text';
+    const published = cfg.inspect<string>('systemPrompt.text')?.defaultValue;
+    if (typeof out[sp] === 'string') out[sp] = platformTemplate(out[sp] as string, published);
     return out;
   }
 

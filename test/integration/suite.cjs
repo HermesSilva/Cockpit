@@ -7,6 +7,19 @@ const pkg = require('../../package.json');
 const EXT_ID = `${pkg.publisher}.${pkg.name}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// COCKPIT_SCREENSHOT_DIR: also capture the real screen at a few points (macOS: screencapture).
+// Used by CI to bring back what VS Code on a Mac actually shows; a no-op everywhere else.
+const SHOT_DIR = process.env.COCKPIT_SCREENSHOT_DIR;
+async function screenshot(name, settleMs = 4000) {
+  if (!SHOT_DIR || process.platform !== 'darwin') return;
+  const { execFileSync } = require('node:child_process');
+  const { mkdirSync } = require('node:fs');
+  mkdirSync(SHOT_DIR, { recursive: true });
+  await sleep(settleMs);
+  execFileSync('screencapture', ['-x', require('node:path').join(SHOT_DIR, `${name}.png`)]);
+  console.log(`  shot  ${name}.png`);
+}
+
 async function until(cond, ms = 10000) {
   for (let t = 0; t < ms; t += 100) {
     if (await cond()) return true;
@@ -39,6 +52,7 @@ const cases = [
   ['tootega.open opens the Cockpit as an editor tab', async () => {
     await vscode.commands.executeCommand('tootega.open');
     assert.ok(await until(() => webviewTabs('tootega.cockpit.editor').length > 0), 'no Cockpit webview tab');
+    await screenshot('Main Panel macOS', 8000);
   }],
 
   ['newSession and interrupt run with no CLI attached', async () => {
@@ -49,6 +63,7 @@ const cases = [
   ['the Hub view opens in the activity bar', async () => {
     await vscode.commands.executeCommand('workbench.view.extension.tootega');
     await sleep(500);
+    await screenshot('Hub macOS');
   }],
 
   ['tootega.settings opens the settings panel', async () => {
@@ -58,6 +73,7 @@ const cases = [
       await until(() => vscode.window.tabGroups.all.flatMap((g) => g.tabs).length > before),
       'settings panel did not open',
     );
+    await screenshot('Settings macOS');
   }],
 
   ['tootega.reloadView keeps the Cockpit tab alive', async () => {

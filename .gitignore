@@ -11,3 +11,6 @@ context-*.md
 
 # Plan-mode plans written by the extension (ExitPlanMode), one file per plan
 Planing/
+
+# Timeline exports the Cockpit writes into the open workspace (e.g. during the showcase run)
+.cockpit/

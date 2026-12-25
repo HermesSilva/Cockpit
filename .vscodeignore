@@ -32,3 +32,5 @@ package-vsix.sh
 # Screenshots are referenced from the README by absolute URL (raw.githubusercontent.com),
 # so the package does not need to carry them.
 images/**
+.github/**
+.vscode-test/**

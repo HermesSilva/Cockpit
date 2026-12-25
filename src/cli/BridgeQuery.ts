@@ -2,7 +2,7 @@
 // Runs the same bridge the tabs do, in `--query` mode, so each agent's protocol lives in one
 // place (shared/codex/, shared/acp/). Both bridges answer in the same shapes.
 import { spawn, spawnSync } from 'node:child_process';
-import type { McpServerInfo, UsageAccount, UsageBucket, ScopedBucket } from '../../shared/protocol';
+import type { McpServerInfo, PlanBucket, UsageAccount, UsageBucket, ScopedBucket } from '../../shared/protocol';
 import { log } from '../util/logger';
 import { bridgeTarget, type BridgedEngine } from './Engine';
 
@@ -21,6 +21,7 @@ export interface BridgeUsage extends UsageAccount {
   fiveHour?: UsageBucket;
   sevenDay?: UsageBucket;
   weeklyScoped?: ScopedBucket[];
+  planBuckets?: PlanBucket[];
   error?: string;
 }
 

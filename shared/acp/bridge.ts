@@ -13,6 +13,7 @@
 //        [--transcript-dir <dir>] [--instructions-file <file>]
 //   node acp-bridge.js --agent <id> --cli <path> --cwd <dir> --query models|account|usage|mcp|delete
 //        [--ids <a,b>]   one JSON line on stdout, then exit: what the hosts' panels need.
+//        (Copilot's quota is asked of `copilot --headless`, its SDK's server: ACP has no word for it.)
 //
 // Input (stdin, one JSON per line, the Claude shapes):
 //   {type:'user', message:{content:[text|image blocks]}}      → session/prompt
@@ -34,12 +35,14 @@ import {
   agentOf,
   asObj,
   contentOfAnswers,
+  copilotPlan,
   editStaysIn,
   EFFORTS,
   fieldsOfSchema,
   modelsOfList,
   modelsOfOption,
   permissionOutcome,
+  planBuckets,
   planOfCall,
   rateLimitEvents,
   readableError,
@@ -761,6 +764,66 @@ async function quotaGroups(cli: string, cwd: string): Promise<QuotaGroup[]> {
   }
 }
 
+/**
+ * Copilot's account is not part of ACP: it is answered by the server its own SDK talks to
+ * (`copilot --headless`, JSON-RPC framed by Content-Length), with no session and nothing spent.
+ * One answer per method, undefined for the ones it refused or did not get to. Never throws.
+ */
+function askCopilot(cli: string, cwd: string, methods: string[], timeoutMs = 15_000): Promise<(Obj | undefined)[]> {
+  return new Promise((resolve) => {
+    const answers: (Obj | undefined)[] = methods.map(() => undefined);
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawnCli(cli, ['--headless', '--no-auto-update', '--stdio'], cwd);
+    } catch {
+      return resolve(answers);
+    }
+    let left = methods.length;
+    let buf = Buffer.alloc(0);
+    const done = () => {
+      clearTimeout(timer);
+      child.stdin.end(); // how a stdio server is told to leave
+      resolve(answers);
+    };
+    const timer = setTimeout(() => {
+      warn('copilot account: timeout');
+      child.kill();
+      done();
+    }, timeoutMs);
+    child.stderr.resume();
+    child.stdin.on('error', () => undefined);
+    child.on('error', done);
+    child.on('close', done);
+    child.stdout.on('data', (chunk: Buffer) => {
+      buf = Buffer.concat([buf, chunk]);
+      for (;;) {
+        const head = buf.indexOf('\r\n\r\n');
+        if (head < 0) return;
+        const size = Number(/content-length:\s*(\d+)/i.exec(buf.subarray(0, head).toString('ascii'))?.[1]);
+        if (!Number.isFinite(size)) return done(); // not the framing we know
+        if (buf.length < head + 4 + size) return;
+        const body = buf.subarray(head + 4, head + 4 + size).toString('utf8');
+        buf = buf.subarray(head + 4 + size);
+        let msg: Obj;
+        try {
+          msg = JSON.parse(body);
+        } catch {
+          continue;
+        }
+        const i = Number(msg.id) - 1;
+        if (msg.method !== undefined || !(i >= 0 && i < methods.length)) continue;
+        if (msg.error) warn(`copilot ${methods[i]}: ${str(asObj(msg.error).message)}`);
+        else answers[i] = asObj(msg.result);
+        if (--left === 0) return done();
+      }
+    });
+    methods.forEach((method, i) => {
+      const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: i + 1, method, params: {} }), 'utf8');
+      child.stdin.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, 'ascii'), body]));
+    });
+  });
+}
+
 async function accountOf(args: Args): Promise<Obj> {
   if (args.agent.id === 'antigravity') {
     const { code, out } = await runCli(args.cli, ['login', '--status'], args.cwd);
@@ -787,8 +850,22 @@ async function accountOf(args: Args): Promise<Obj> {
 }
 
 async function usageOf(args: Args): Promise<Obj> {
+  if (args.agent.id !== 'antigravity') {
+    const [account, [quota, auth]] = await Promise.all([
+      accountOf(args),
+      askCopilot(args.cli, args.cwd, ['account.getQuota', 'account.getCurrentAuth']),
+    ]);
+    if (!account.loggedIn) return account;
+    const buckets = planBuckets(quota?.quotaSnapshots);
+    return {
+      ...account,
+      plan: copilotPlan(asObj(asObj(auth?.authInfo).copilotUser)),
+      planBuckets: buckets.length ? buckets : undefined,
+      error: quota ? undefined : 'quota not available',
+    };
+  }
   const account = await accountOf(args);
-  if (args.agent.id !== 'antigravity' || !account.loggedIn) return account;
+  if (!account.loggedIn) return account;
   const groups = await quotaGroups(args.cli, args.cwd);
   if (!groups.length) return { ...account, error: 'quota not available' };
   const bucket = (b: QuotaBucket) => ({ usedPct: Math.min(1, Math.max(0, 1 - (b.remaining_fraction ?? 1))), resetsAt: b.reset_time || undefined });

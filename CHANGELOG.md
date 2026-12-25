@@ -6,6 +6,13 @@ and the project adopts semantic versioning.
 
 ## [Unreleased]
 
+## [1.0.297] - 2026-12-25
+
+### Added
+- The Hub checks project and user skills against the limits of the supported agents and offers
+  to open a new conversation with the active agent to fix any problems, with your permission.
+- Account & Usage shows GitHub Copilot's available plan quotas, request counts and reset dates.
+
 ## [1.0.294] - 2026-12-25
 
 ### Added

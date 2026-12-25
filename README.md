@@ -68,7 +68,7 @@ timeline, the same approvals, the same meters, whoever is answering.
 No lock-in, no proxy, no extra subscription: the Cockpit uses the plans you already pay for.
 
 > Each agent is exactly as capable as its own CLI. What one of them does not offer — Remote Control
-> outside Claude Code, account limits on Copilot — is hidden for that tab instead of faked. See
+> outside Claude Code — is hidden for that tab instead of faked. See
 > [Models, effort, and sessions](#models-effort-and-sessions) for the per-agent details.
 
 ---
@@ -863,9 +863,9 @@ context, and **never** write or log credentials.
 
   Honest limits of the two newest agents: a **rewind** removes the messages from the view, but
   Antigravity and Copilot keep remembering them (their protocol has no way to cut a conversation,
-  and the Cockpit says so); a message sent while a turn runs waits for the next one; Copilot
-  publishes its models but **not** its account limits, so its Usage panel shows the account only;
-  and Copilot's protocol support is a public preview on GitHub's side.
+  and the Cockpit says so); a message sent while a turn runs waits for the next one; and Copilot's
+  protocol support is a public preview on GitHub's side. Its Usage panel shows available plan
+  quotas and request counts over the billing period.
 - **Subagents and workflows** — `tootega.allowAgents`, off by default (Claude Code and Codex;
   Antigravity and Copilot have no such switch).
 - **Local engine** — `tootega.tootegaEnabled` (off by default) adds **Tootega Code** to the Agent
@@ -945,6 +945,9 @@ Skills are cheap until they aren't: every skill the CLI knows keeps its **name +
 in the context of every turn, and a skill that is actually *triggered* injects its whole
 `SKILL.md` body. The 🎯 **Skills** entry in the Hub
 ([`SkillsModal`](webview/src/components/SkillsModal.tsx)) makes both visible.
+
+The Hub also checks project and user skills against supported agents' limits. If it finds a
+problem, it can open a new conversation with the active agent to fix it, with your permission.
 
 The panel keeps **two axes side by side**: the dropdown *configures* what enters the listing,
 and the label next to it *observes* what is actually in the context — `light`, `⚡ loaded`, or

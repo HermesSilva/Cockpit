@@ -110,8 +110,14 @@ Measured on agy 1.6.4 and copilot 1.0.129 (ACP):
   through the option, never the launch flag. Its effort, which has no option, is a launch flag.
 - **Copilot has no "accept edits"** and neither has a "don't ask": the bridge answers those
   approvals itself. Antigravity's bypass is a flag of its process.
-- **Only Antigravity publishes limits a meter can read** (`agy usage --json`) and deletes a
-  conversation from the command line. Copilot's Usage panel shows the account only.
+- **Only Antigravity publishes windows a meter can read** (`agy usage --json`) and deletes a
+  conversation from the command line.
+- **Copilot's quota is not in ACP.** `--query usage` asks the server Copilot's own SDK talks to
+  (`copilot --headless --stdio`, JSON-RPC framed by Content-Length): `account.getQuota` and
+  `account.getCurrentAuth`, no session, nothing spent, about a second. It counts requests over
+  the plan's billing month, which is neither Claude window, so it travels as
+  `UsageData.buckets.plan` (`PlanBucket`, `kind` = the quota's id) and only the Usage panel
+  shows it — never as a `rate_limit_event`, whose two windows would mislabel it.
 - Messages sent while a turn runs are queued, not steered: ACP has no agreed way to do it.
 
 Measured on codex-cli 0.179.0:

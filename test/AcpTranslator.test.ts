@@ -6,12 +6,14 @@ import {
   AcpTranslator,
   acpPolicyFor,
   contentOfAnswers,
+  copilotPlan,
   editStaysIn,
   fieldsOfSchema,
   modelsOfList,
   modelsOfOption,
   normPath,
   permissionOutcome,
+  planBuckets,
   planOfCall,
   rateLimitEvents,
   resultOfCall,
@@ -312,6 +314,43 @@ describe('ACP: account', () => {
     expect(evs[0].rate_limit_info).toMatchObject({ rateLimitType: 'seven_day', status: 'allowed', resetsAt: 1798738517 });
     expect(evs[0].rate_limit_info.utilization).toBeCloseTo(0.1);
     expect(evs[1].rate_limit_info).toMatchObject({ rateLimitType: 'five_hour', status: 'allowed_warning' });
+  });
+
+  it('Copilot quota becomes the plan meters, the one the agent spends first', () => {
+    // `account.getQuota` of copilot 1.0.129, a Pro account.
+    const unlimited = { isUnlimitedEntitlement: true, entitlementRequests: 0, usedRequests: 0, remainingPercentage: 100, overage: 0, hasQuota: true, overageEntitlement: 0 };
+    const snapshots = {
+      chat: unlimited,
+      completions: unlimited,
+      premium_interactions: {
+        isUnlimitedEntitlement: false, entitlementRequests: 1500, usedRequests: 1, usageAllowedWithExhaustedQuota: true, overage: 0,
+        overageAllowedWithExhaustedQuota: true, remainingPercentage: 99.9, resetDate: '2027-01-01T00:00:00.000Z', hasQuota: true, overageEntitlement: 5000,
+      },
+    };
+    const [credits, extra, ...rest] = planBuckets(snapshots) as Ev[];
+    expect(rest).toEqual([]);
+    expect(credits).toMatchObject({ kind: 'premium_interactions', used: 1, limit: 1500, resetsAt: '2027-01-01T00:00:00.000Z' });
+    expect(credits.usedPct).toBeCloseTo(0.001);
+    expect(extra).toEqual({ kind: 'overage', usedPct: 0, used: 0, limit: 5000, resetsAt: '2027-01-01T00:00:00.000Z' });
+  });
+
+  it('Copilot Free: the quotas it has, none for what the plan lacks, no budget to go over', () => {
+    const quota = (limit: number, used: number, hasQuota = true) => ({
+      isUnlimitedEntitlement: false, entitlementRequests: limit, usedRequests: used, overage: 0, overageAllowedWithExhaustedQuota: false, hasQuota,
+    });
+    const buckets = planBuckets({ completions: quota(2000, 500), premium_interactions: quota(0, 0, false), chat: quota(200, 250) }) as Ev[];
+    expect(buckets.map((b) => b.kind)).toEqual(['chat', 'completions']);
+    expect(buckets[0].usedPct).toBe(1); // spent past the ceiling
+    expect(buckets[1].usedPct).toBeCloseTo(0.25);
+    expect(planBuckets(undefined)).toEqual([]);
+  });
+
+  it('Copilot plan is the word GitHub sells it by', () => {
+    expect(copilotPlan({ copilot_plan: 'individual', access_type_sku: 'monthly_subscriber_quota' })).toBe('pro');
+    expect(copilotPlan({ copilot_plan: 'individual_pro' })).toBe('pro+');
+    expect(copilotPlan({ copilot_plan: 'individual', access_type_sku: 'free_limited_copilot' })).toBe('free');
+    expect(copilotPlan({ copilot_plan: 'business' })).toBe('business');
+    expect(copilotPlan(undefined)).toBeUndefined();
   });
 
   it('the catalogue folds the thinking levels into each model', () => {

@@ -138,6 +138,8 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
       if (data?.kind === 'mcpData') setMcp(data.data);
       if (data?.kind === 'mcpBusy') setMcpBusy(data.busy);
       if (data?.kind === 'skillsBusy') setSkillsBusy(data.busy);
+      // A request the host wrote and the user allowed: sent as if typed here.
+      if (data?.kind === 'submitPrompt' && view !== 'hub') onSend(data.text, []);
       if (data?.kind === 'credsData') {
         setCredsData({ enrolled: data.enrolled, items: data.items });
         setCredsSetup(null); // fresh data: ends any enrollment in progress
@@ -433,6 +435,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
           cwd={state.sessionsCwd}
           migration={state.migration}
           migrationCwd={state.migrationCwd}
+          skillIssues={state.skillIssues}
           activeSessionId={tab?.sessionId ?? tab?.session?.sessionId}
           busySessions={
             new Set(

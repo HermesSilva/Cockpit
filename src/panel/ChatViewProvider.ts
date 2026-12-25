@@ -78,6 +78,7 @@ import { buildSystemPrompt } from '../cli/SystemPromptTemplate';
 import type { LimitWindow, HostToWebview, WebviewToHost, TabInfo, UsageBucket, ScopedBucket, VoiceReplacement, ModelMeta, SkillOverride, MentionItem } from '../../shared/protocol';
 import { Session, type SessionHooks } from '../session/Session';
 import { BgTerminals } from './BgTerminals';
+import { inspectInstructions, migrateInstructions } from './InstructionMigration';
 import { resolveLocale } from '../i18n/host';
 import { researchCommands } from '../cli/SlashCommandResearch';
 import { getLatestCliVersion, CLAUDE_PKG, CODEX_PKG } from '../cli/CliVersion';
@@ -1173,7 +1174,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private sendSessions(): void {
+  private sendSessions(result?: 'done' | 'failed' | 'blocked'): void {
     const cwd = this.workspaceCwd();
     const names = this.memory.get<Record<string, string>>('sessionNames', {});
     // Both agents' conversations in one list, each marked with its own: opening one takes the
@@ -1206,7 +1207,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       });
     }
     sessions.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-    this.post({ kind: 'sessions', sessions, cwd });
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const migration = folder?.scheme === 'file' ? result ?? inspectInstructions(cwd) : undefined;
+    this.post({ kind: 'sessions', sessions, cwd, migration });
   }
 
   /** Lists plugins + marketplaces and sends them to the modal. force = re-validate URLs (Haiku). */
@@ -2892,6 +2895,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       case 'renameSession':
         this.renameSession(m.sessionId, m.name);
         break;
+      case 'migrateInstructions': {
+        const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+        if (folder?.scheme === 'file' && folder.fsPath === m.cwd && webview === this.hubView?.webview) {
+          this.sendSessions(migrateInstructions(folder.fsPath));
+        } else {
+          this.sendSessions();
+        }
+        break;
+      }
       case 'listSessions':
         this.sendSessions();
         break;
@@ -3486,7 +3498,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const visSub = view.onDidChangeVisibility(() => {
       if (view.visible) this.lastBeat.set(HUB_SURFACE, Date.now()); // shown again: re-arms the clock
     });
+    const folders = vscode.workspace.onDidChangeWorkspaceFolders(() => this.sendSessions());
     view.onDidDispose(() => {
+      folders.dispose();
       sub.dispose();
       visSub.dispose();
       this.lastBeat.delete(HUB_SURFACE);

@@ -4454,6 +4454,31 @@ body {
   flex-direction: column;
   min-height: 0;
 }
+.hub-migration {
+  margin: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  max-height: 45%;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 6px;
+  background: var(--vscode-editor-background);
+}
+.hub-migration code { font-size: .92em; }
+.hub-migration-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.hub-migration-actions button {
+  font: inherit;
+  padding: 4px 9px;
+  border-radius: 3px;
+  border: 0;
+  cursor: pointer;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+.hub-migration-actions button:last-child { background: transparent; color: inherit; }
+.hub-migration-actions button:hover { text-decoration: underline; }
 .hub-head {
   display: flex;
   align-items: center;

@@ -69,6 +69,8 @@ export interface UiState {
   config?: SessionConfig;
   sessions: SessionInfo[];
   sessionsCwd?: string;
+  migrationCwd?: string;
+  migration?: 'offer' | 'blocked' | 'failed' | 'done';
   slashMeta: Record<string, SlashCmdMeta>; // metadata of commands researched by AI
   slashResearching: boolean; // AI research in progress (indicator on the button)
   showSessions: boolean;
@@ -203,7 +205,7 @@ export function reducer(state: UiState, action: Action): UiState {
         },
       };
     case 'sessions':
-      return { ...state, sessions: msg.sessions, sessionsCwd: msg.cwd };
+      return { ...state, sessions: msg.sessions, sessionsCwd: msg.cwd, migrationCwd: msg.migrationCwd, migration: msg.migration };
     case 'slashMeta':
       return { ...state, slashMeta: { ...state.slashMeta, ...msg.meta } };
     case 'slashResearching':

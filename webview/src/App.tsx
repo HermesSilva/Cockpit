@@ -433,6 +433,8 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
           loggedIn={loggedIn}
           sessions={state.sessions}
           cwd={state.sessionsCwd}
+          migration={state.migration}
+          migrationCwd={state.migrationCwd}
           activeSessionId={tab?.sessionId ?? tab?.session?.sessionId}
           busySessions={
             new Set(

@@ -534,7 +534,7 @@ type HostMsg =
   // and lists what each process is doing (label) so the user is aware.
   | { kind: 'background'; tasks: BackgroundTask[] }
   | { kind: 'error'; message: string }
-  | { kind: 'sessions'; sessions: SessionInfo[]; cwd: string }
+  | { kind: 'sessions'; sessions: SessionInfo[]; cwd: string; migrationCwd?: string; migration?: 'offer' | 'blocked' | 'failed' | 'done' }
   | { kind: 'slashCommands'; commands: string[] }
   | { kind: 'slashMeta'; meta: Record<string, SlashCmdMeta> }
   | { kind: 'slashResearching'; busy: boolean }
@@ -733,6 +733,7 @@ export type WebviewToHost =
   | { kind: 'voiceDictSave'; data: VoiceDictData } // modal: saves the dictation dictionary
   | { kind: 'setKeepCacheAlive'; value: boolean } // liga/desliga o keep-alive do cache desta aba
   | { kind: 'openEditor' }
+  | { kind: 'migrateInstructions'; cwd: string }
   | { kind: 'openFolder'; path: string }
   | { kind: 'taskDuration'; type: string; ms: number } // task duration sample (gauge)
   | { kind: 'rewind'; index: number } // rewinds the conversation to the (index)-th user prompt, removing it

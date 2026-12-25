@@ -35,6 +35,8 @@ interface Props {
   loggedIn: boolean;
   sessions: SessionInfo[];
   cwd?: string;
+  migrationCwd?: string;
+  migration?: 'offer' | 'blocked' | 'failed' | 'done';
   activeSessionId?: string;
   busySessions?: Set<string>; // sessionIds with a turn in progress → spinner on the card
   onNewSession: () => void;
@@ -79,6 +81,8 @@ export function HubView({
   loggedIn,
   sessions,
   cwd,
+  migration,
+  migrationCwd = cwd,
   activeSessionId,
   busySessions,
   onNewSession,
@@ -107,10 +111,32 @@ export function HubView({
   const codex = engine === 'codex';
   const cliName = codex ? 'Codex CLI' : engine === 'tootega' ? 'Tootega Code CLI' : 'Claude CLI';
   const minVersion = codex ? MIN_CODEX_VERSION : MIN_CLI_VERSION;
+  const [dismissed, setDismissed] = useState<string>();
+  const [pending, setPending] = useState(false);
+  useEffect(() => { setPending(false); }, [migrationCwd, migration, sessions]);
+  useEffect(() => { setDismissed(undefined); }, [migrationCwd]);
   const belowMin = semverLt(cliVersion, minVersion);
   const outdated = belowMin || cliOutdated(cliVersion, cliLatest);
   return (
     <div className="hub">
+      {migrationCwd && migration && dismissed !== migrationCwd && (
+        <section className="hub-migration" aria-busy={pending}>
+          <strong>{t('migration.title')}</strong>
+          <code dir="auto">{migrationCwd}</code>
+          <div role="status">{t(`migration.${migration}`)}</div>
+          <div className="hub-migration-actions">
+            {migration === 'offer' && (
+              <button type="button" disabled={pending} onClick={() => {
+                setPending(true);
+                send({ kind: 'migrateInstructions', cwd: migrationCwd });
+              }}>{t('migration.allow')}</button>
+            )}
+            <button type="button" disabled={pending} onClick={() => setDismissed(migrationCwd)}>
+              {t(migration === 'offer' ? 'migration.later' : 'migration.close')}
+            </button>
+          </div>
+        </section>
+      )}
       <header className="hub-head">
         <svg className="hub-logo" width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <g fill="#ff7a18">

@@ -1,5 +1,5 @@
 {
-  "ext.description": "Use Claude Code or Codex CLI in VS Code with context and cache statistics, account limits, inline diffs and plan mode.",
+  "ext.description": "Four coding agents, one cockpit: Claude Code, OpenAI Codex, Google Antigravity and GitHub Copilot side by side in VS Code, with a tool timeline, approvals, plan mode, context and cache statistics and account limits.",
   "view.cockpit.name": "Cockpit",
   "cmd.open": "Open Cockpit",
   "cmd.newSession": "New session",
@@ -21,11 +21,13 @@
   "cfg.tootegaEnabled": "Offer the local Tootega Code engine in the panel's Agent picker. Off (the default), nothing spawns the local agent. Requires the TootegaEngine server up (serve.cmd).",
   "cfg.claudePath": "Path to the Claude Code CLI executable.",
   "cfg.codexPath": "Path to the Codex CLI executable ('codex' when it is on PATH).",
+  "cfg.antigravityPath": "Path to the Antigravity CLI executable ('agy' when it is on PATH; its own installer folder is also checked).",
+  "cfg.copilotPath": "Path to the GitHub Copilot CLI executable ('copilot' when it is on PATH).",
   "cfg.tootegaPath": "Path to the Tootega agent executable (tools/agent.exe of the TootegaEngine build).",
   "cfg.tootegaServer": "Address of the TootegaEngine server the agent talks to (host:port). Start it with serve.cmd.",
   "cfg.language": "UI language. 'auto' follows the VS Code language; falls back to English.",
   "cfg.permissionMode": "Default permission mode passed to the CLI. Reflected (pre-selected) in the Permission dropdown in the panel; change it there to override just the current session.",
-  "cfg.allowAgents": "Allow the agent to spawn subagents and workflows, in Claude and Codex tabs. Off by default: they run extra parallel agents and can burn a lot of tokens. A change applies to every tab on its next message.",
+  "cfg.allowAgents": "Allow the agent to spawn subagents and workflows, in Claude and Codex tabs (Antigravity and Copilot have no such switch). Off by default: they run extra parallel agents and can burn a lot of tokens. A change applies to every tab on its next message.",
   "cfg.enableTodoTools": "Offer the task tools (TodoWrite, TaskCreate/Update/List) on every model. Since CLI 2.1.268 they only exist up to Opus 4.7 / Sonnet 4.6, so on newer models (Opus 5.5…) the Tasks panel stays empty. Turning this on starts the CLI with CLAUDE_CODE_ENABLE_TODO_TOOLS=1; open tabs pick it up on their next message.",
   "cfg.notifyOnComplete": "Show a notification when Claude finishes a turn and the Cockpit panel is not visible.",
   "cfg.showThinking": "Expand Claude's thinking blocks by default in the chat.",
@@ -48,6 +50,10 @@
   "cfg.effort": "Default reasoning effort for new sessions. 'CLI default' uses your ~/.claude/settings.json effortLevel. Reflected (pre-selected) in the Effort dropdown in the panel; change it there to override just the current session.",
   "cfg.codexModel": "Default model of the Codex tabs. 'default' uses Codex's own (~/.codex/config.toml). The panel's Model picker overrides just the current session.",
   "cfg.codexEffort": "Default reasoning effort of the Codex tabs. 'default' uses the model's own. Not every model has every level.",
+  "cfg.antigravityModel": "Default model of the Antigravity tabs (for example 'gemini-4-neon'). 'default' uses Antigravity's own. The panel's Model picker overrides just the current session.",
+  "cfg.antigravityEffort": "Default thinking level of the Antigravity tabs. 'default' uses the model's own. Not every model has every level.",
+  "cfg.copilotModel": "Default model of the GitHub Copilot tabs, as the id Copilot knows it. 'default' lets Copilot choose. The panel's Model picker overrides just the current session.",
+  "cfg.copilotEffort": "Default reasoning effort of the GitHub Copilot tabs. 'default' uses the model's own. Not every model has every level.",
   "cfg.autoResumeLastSession": "When opening a folder, automatically resume the most recent session for that folder (loads its history). Turn off to always start empty.",
   "cfg.autosave": "Auto-save an open file before Claude reads or writes it, so the agent works on the latest content."
 }

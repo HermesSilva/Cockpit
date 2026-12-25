@@ -6,6 +6,48 @@ and the project adopts semantic versioning.
 
 ## [Unreleased]
 
+## [1.0.294] - 2026-12-25
+
+### Added
+- **Four agents, one cockpit: Antigravity and GitHub Copilot join Claude Code and Codex.** The
+  **Agent** picker now offers Google's **Antigravity** (`agy`) and **GitHub Copilot** (`copilot`),
+  per tab, side by side with the others. A tab on either one has streaming text and thinking, tool
+  cards with diffs, approvals, the agent's questions, plan mode with an approval before anything
+  runs, images, `/compact`, the context meter, resume, and the AI export. Each signs in through
+  its own official CLI; the Cockpit never sees the credentials.
+- **Their own models and plans.** The Model picker lists the models of the tab's agent:
+  Antigravity's with their thinking levels as the Effort, Copilot's with the multiplier each one
+  costs in the plan. Account & Usage shows the agent's own account, and for Antigravity the plan
+  and its 5-hour and weekly limits.
+- **Checked when picked, like Codex.** The Hub names the CLI in use with its version, tells you
+  when it is missing or signed out, and installs, updates and signs in from there. Antigravity is
+  found in its installer's folder even when that is not on the `PATH`.
+- New settings: `tootega.antigravityPath`, `antigravityModel`, `antigravityEffort`,
+  `tootega.copilotPath`, `copilotModel`, `copilotEffort`.
+- **Every saved context says whose it is.** The cards in the Hub are tagged with the agent that
+  wrote the conversation, Claude included.
+- **Move a folder's instructions to `AGENTS.md`.** When the workspace still has only a `CLAUDE.md`,
+  the Hub offers to rename it to `AGENTS.md` and to link `.agents/skills` to `.claude/skills`, so
+  the folder serves every agent. Nothing is overwritten: an existing destination is reported
+  instead.
+
+### Changed
+- A tab of another vendor's agent is never priced, whatever its model is called: Antigravity and
+  Copilot serve Claude models on their own plans, and Claude's price table would be wrong there.
+- The README and the Marketplace description present the four agents.
+
+### Fixed
+- Account & Usage named every plan after Claude or ChatGPT ("Claude Google AI Pro"). The plan is
+  now named for the agent of the tab.
+
+### Known limits of the new agents
+- A rewind removes the messages from the view, but Antigravity and Copilot keep remembering them:
+  their protocol has no way to cut a conversation, and the Cockpit says so once.
+- A message sent while a turn runs waits for the next one.
+- Copilot does not publish its account limits, so its Usage panel shows the account only, and the
+  Cockpit's extra instructions (question language, quiet directive) do not reach it. Its protocol
+  support is a public preview on GitHub's side.
+- On Antigravity, the AI export refuses a conversation longer than a command line can carry.
 ## [1.0.290] - 2026-12-22
 
 ### Added

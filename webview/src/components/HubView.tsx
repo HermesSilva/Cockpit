@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import type { Translator } from '../i18n';
+import { agentInfo } from '../util/engines';
 import type { StatsSnapshot, SessionConfig, SessionInfo } from '../../../shared/protocol';
 import { fmtInt, fmtPct, fmtCompact, fmtBytes, fmtDuration, fmtUsdShort } from '../util/format';
 import type { TooltipRow } from './Tooltip';
@@ -108,9 +109,9 @@ export function HubView({
   onRename,
   onDeleteAll,
 }: Props) {
-  const codex = engine === 'codex';
-  const cliName = codex ? 'Codex CLI' : engine === 'tootega' ? 'Tootega Code CLI' : 'Claude CLI';
-  const minVersion = codex ? MIN_CODEX_VERSION : MIN_CLI_VERSION;
+  const agent = agentInfo(engine);
+  const cliName = agent?.cli ?? (engine === 'tootega' ? 'Tootega Code CLI' : 'Claude CLI');
+  const minVersion = agent?.minVersion ?? MIN_CLI_VERSION;
   const [dismissed, setDismissed] = useState<string>();
   const [pending, setPending] = useState(false);
   useEffect(() => { setPending(false); }, [migrationCwd, migration, sessions]);
@@ -168,7 +169,7 @@ export function HubView({
               <button
                 type="button"
                 className={`hub-cli ${outdated ? 'outdated' : ''}`}
-                onClick={() => onOpenLink(codex ? CODEX_RELEASES_URL : CLI_RELEASES_URL)}
+                onClick={() => onOpenLink(agent?.releasesUrl ?? CLI_RELEASES_URL)}
               >
                 {cliName} {semver(cliVersion) ?? cliVersion}
               </button>
@@ -261,7 +262,7 @@ export function HubView({
           {cliMissing ? (
             <div className="muted">{t('status.cliMissing')}</div>
           ) : stats ? (
-            <ContextInfo t={t} locale={locale} stats={stats} busy={busy} codex={codex} />
+            <ContextInfo t={t} locale={locale} stats={stats} busy={busy} bridged={!!agent} />
           ) : (
             <div className="muted">{t('ctxPanel.noStats')}</div>
           )}
@@ -433,13 +434,15 @@ function SessionCard({
           {s.title || t('session.untitled')}
         </span>
         <span className="ctx-card-meta">
-          {s.engine === 'codex' && <span className="ctx-card-agent">Codex</span>}
+          {/* Every card says whose conversation it is: with several agents in one list, an
+              unmarked card reads as "unknown", not as "Claude". */}
+          <span className="ctx-card-agent">{agentInfo(s.engine)?.agent ?? (s.engine === 'tootega' ? 'Tootega' : 'Claude')}</span>
           {fmtDate(s.updatedAt)} · {s.messageCount} {t('sessions.messages')}
           {s.sizeBytes != null && <span className="muted"> · {fmtBytes(s.sizeBytes)}</span>}
         </span>
         <span className="ctx-card-actions">
-          {/* Remote Control is Claude Code's: a Codex conversation has none to offer. */}
-          {s.engine !== 'codex' && (
+          {/* Remote Control is Claude Code's: another agent's conversation has none to offer. */}
+          {!agentInfo(s.engine) && (
             <span
               className="ctx-card-remote"
               title={t('sessions.remote')}
@@ -529,13 +532,13 @@ function ContextInfo({
   locale,
   stats,
   busy,
-  codex,
+  bridged,
 }: {
   t: Translator;
   locale: string;
   stats: StatsSnapshot;
   busy?: boolean;
-  codex: boolean;
+  bridged: boolean;
 }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -591,8 +594,8 @@ function ContextInfo({
       )}
 
       {/* Vida do cache (TTL de 1h) + keep-alive */}
-      {/* The 1h lifetime is Claude's rule; OpenAI promises none, so there is nothing to count. */}
-      {!codex && stats.cacheExpiresAt != null && (
+      {/* The 1h lifetime is Claude's rule; the other vendors promise none, so there is nothing to count. */}
+      {!bridged && stats.cacheExpiresAt != null && (
         <CacheLife t={t} stats={stats} now={now} />
       )}
 
@@ -736,10 +739,9 @@ const CLI_RELEASES_URL = 'https://github.com/anthropics/claude-code/releases';
 // Esc (interrupt) being dropped at the start of a turn in stream-json sessions,
 // which is exactly the channel we use. Below that, the Stop button may not take effect.
 const MIN_CLI_VERSION = '2.1.162';
-// Codex floor: the version the bridge (shared/codex) was written and tested against. Its
-// app-server protocol is still marked experimental, so an older CLI may not speak it.
-const MIN_CODEX_VERSION = '0.179.0';
-const CODEX_RELEASES_URL = 'https://github.com/openai/codex/releases';
+// The floor of the other agents is in util/engines.ts: the version each bridge was written and
+// tested against. Their protocols are still marked experimental or in preview, so an older CLI
+// may not speak them.
 
 /** a < b (3-part semver). false when either version isn't recognized. */
 function semverLt(a?: string, b?: string): boolean {

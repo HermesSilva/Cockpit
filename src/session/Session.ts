@@ -3,7 +3,7 @@
 // tags them with the tab id and forwards them to the webview). Several instances run
 // in parallel — one per tab.
 import { CliProcessManager } from '../cli/CliProcessManager';
-import type { EngineId } from '../cli/Engine';
+import { isBridged, type BridgedEngine, type EngineId } from '../cli/Engine';
 import { StatsAggregator } from '../stats/StatsAggregator';
 import { loadStats, saveStats } from '../stats/StatsStore';
 import { log, dlog } from '../util/logger';
@@ -48,8 +48,8 @@ export interface SessionHooks {
   // Default engine of the window, when the tab has no override.
   engine?: () => EngineId;
   engineServer?: () => string | undefined;
-  // Codex tabs: the bundled bridge that is spawned, and where it keeps the conversations.
-  codexBridge?: () => { bridgePath: string; transcriptDir: string };
+  // Bridged tabs: the bundled bridge that is spawned, and where it keeps the conversations.
+  bridge?: (engine: BridgedEngine) => { bridgePath: string; transcriptDir: string };
   // Defaults coming from the settings (what 'default' resolves to when there is no override).
   settings: () => {
     model: string;
@@ -57,9 +57,8 @@ export interface SessionHooks {
     permission: string;
     allowAgents: boolean;
     enableTodoTools?: boolean;
-    /** Defaults of the Codex tabs: a Claude model or effort means nothing there. */
-    codexModel?: string;
-    codexEffort?: string;
+    /** Defaults of the bridged tabs, per agent: a Claude model or effort means nothing there. */
+    bridged?: Partial<Record<BridgedEngine, { model?: string; effort?: string }>>;
   };
   // Language (short code: pt, en…) for the agent's questions (AskUserQuestion).
   askLanguage: () => string;
@@ -228,12 +227,14 @@ export class Session {
   model(): string {
     if (this.modelOverride) return this.modelOverride;
     const s = this.hooks.settings();
-    return this.engine() === 'codex' ? (s.codexModel ?? 'default') : s.model;
+    const e = this.engine();
+    return isBridged(e) ? (s.bridged?.[e]?.model ?? 'default') : s.model;
   }
   effort(): string {
     if (this.effortOverride) return this.effortOverride;
     const s = this.hooks.settings();
-    return this.engine() === 'codex' ? (s.codexEffort ?? 'default') : s.effort;
+    const e = this.engine();
+    return isBridged(e) ? (s.bridged?.[e]?.effort ?? 'default') : s.effort;
   }
   permission(): string {
     return this.permissionOverride ?? this.hooks.settings().permission;
@@ -261,12 +262,13 @@ export class Session {
     const model = this.model();
     const effort = this.effort();
     const engine = this.engine();
+    this.stats.unpriced = isBridged(engine);
     this.cli = new CliProcessManager({
       claudePath: this.hooks.claudePath(engine),
       cwd: this.hooks.cwd(),
       engine,
       server: engine === 'tootega' ? this.hooks.engineServer?.() : undefined,
-      ...(engine === 'codex' ? this.hooks.codexBridge?.() : undefined),
+      ...(isBridged(engine) ? this.hooks.bridge?.(engine) : undefined),
       model: model && model !== 'default' ? model : undefined,
       effort: effort && effort !== 'default' ? effort : undefined,
       permissionMode: this.permission(),
@@ -290,9 +292,9 @@ export class Session {
     this.cli.on('event', (e: ClaudeEvent) => this.onCliEvent(e));
     this.cli.on('stderr', (t: string) => {
       log(`[cli stderr] ${t.trim()}`);
-      // Codex logs auth noise on stderr even when it goes on to answer; when it matters, the
-      // turn itself fails with the way out in its text.
-      if (this.engine() !== 'codex' && isAuthError(t)) this.hooks.onAuthRequired();
+      // A bridged agent logs auth noise on stderr even when it goes on to answer; when it
+      // matters, the turn itself fails with the way out in its text.
+      if (!isBridged(this.engine()) && isAuthError(t)) this.hooks.onAuthRequired();
     });
     this.cli.on('exit', (code) => {
       log(`CLI exited (${code})`);
@@ -780,7 +782,7 @@ export class Session {
           }
           break;
         }
-        // The Codex bridge learns the window with the first usage, after the init.
+        // A bridge learns the window with the first usage, around the init.
         if (s.subtype === 'context_window') {
           if (typeof s.context_window === 'number') this.stats.setContextLimit(s.context_window);
           break;
@@ -923,7 +925,7 @@ export class Session {
           break;
         }
         const errText = String(r.result ?? r.error ?? '').trim();
-        if (r.is_error && this.engine() !== 'codex' && isAuthError(errText)) {
+        if (r.is_error && !isBridged(this.engine()) && isAuthError(errText)) {
           this.hooks.onAuthRequired();
         } else if (r.is_error) {
           // Error reported by the CLI at the end of the turn. A transient one (drop/stall, CLI

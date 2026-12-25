@@ -7,20 +7,20 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { StreamParser } from './StreamParser';
 import { log, dlog } from '../util/logger';
-import type { EngineId } from './Engine';
+import { bridgeTarget, isBridged, type EngineId } from './Engine';
 import type { ClaudeEvent } from '../../shared/events';
 
 export interface CliOptions {
-  /** The engine's executable: `claude`, `agent.exe`, or the `codex` CLI the bridge drives. */
+  /** The engine's executable: `claude`, `agent.exe`, or the CLI a bridge drives (`codex`, `agy`, `copilot`). */
   claudePath: string;
   cwd: string;
   /** Which engine the binary is. Decides the argument list. Default: claude. */
   engine?: EngineId;
   /** `host:port` of the tootega engine server (tootega engine only). */
   server?: string;
-  /** Codex only: the bundled `codex-bridge.js`, which is what actually gets spawned. */
+  /** Bridged engines only: the bundled bridge script, which is what actually gets spawned. */
   bridgePath?: string;
-  /** Codex only: where the bridge writes the conversation. */
+  /** Bridged engines only: where the bridge writes the conversation. */
   transcriptDir?: string;
   model?: string;
   effort?: string;
@@ -126,7 +126,7 @@ export class CliProcessManager extends EventEmitter {
     const candidates =
       engine === 'tootega'
         ? [configured]
-        : [configured, ...(engine === 'codex' ? codexCandidates() : nativeCandidates())];
+        : [configured, ...(isBridged(engine) ? bridgedCandidates(engine) : nativeCandidates())];
     let last: { path: string; ok: boolean; version?: string; error?: string } = {
       path: configured,
       ok: false,
@@ -188,14 +188,15 @@ export class CliProcessManager extends EventEmitter {
   }
 
   /**
-   * Arguments for the Codex bridge (`node codex-bridge.js …`).
+   * Arguments for a bridge (`node codex-bridge.js …`, `node acp-bridge.js …`).
    *
-   * The bridge takes the settings in the Cockpit's own terms (the permission mode as the
+   * A bridge takes the settings in the Cockpit's own terms (the permission mode as the
    * dropdown names it) and maps them itself, so both hosts behave the same. Codex has no
-   * listing levels for a skill, only on and off: the intermediate overrides are not sent.
+   * listing levels for a skill, only on and off: the intermediate overrides are not sent. The
+   * ACP bridge ignores what its agents have no switch for (subagents, skills).
    */
-  private codexArgs(): string[] {
-    const args = [this.opts.bridgePath ?? '', '--codex', this.opts.claudePath, '--cwd', this.opts.cwd];
+  private bridgeArgs(engine: Parameters<typeof bridgeTarget>[0]): string[] {
+    const args = [this.opts.bridgePath ?? '', ...bridgeTarget(engine, this.opts.claudePath), '--cwd', this.opts.cwd];
     if (this.opts.permissionMode) args.push('--mode', this.opts.permissionMode);
     if (this.opts.model) args.push('--model', this.opts.model);
     if (this.opts.effort) args.push('--effort', this.opts.effort);
@@ -216,8 +217,8 @@ export class CliProcessManager extends EventEmitter {
     this.spawnWith(
       this.opts.engine === 'tootega'
         ? this.tootegaArgs()
-        : this.opts.engine === 'codex'
-          ? this.codexArgs()
+        : isBridged(this.opts.engine)
+          ? this.bridgeArgs(this.opts.engine)
           : this.claudeArgs(),
     );
   }
@@ -304,8 +305,8 @@ export class CliProcessManager extends EventEmitter {
    */
   private engineEnv(): NodeJS.ProcessEnv {
     // The bridge runs on VS Code's own Node (the Electron binary in Node mode), whatever node
-    // is — or is not — on PATH. None of the Claude variables below mean anything to Codex.
-    if (this.opts.engine === 'codex') return { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+    // is — or is not — on PATH. None of the Claude variables below mean anything to the others.
+    if (isBridged(this.opts.engine)) return { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
     const env: NodeJS.ProcessEnv = { ...process.env, MAX_THINKING_TOKENS: '0' };
     if (this.opts.permissionMode === 'auto') env.CLAUDE_CODE_ENABLE_AUTO_MODE = '1';
     if (this.opts.enableTodoTools) env.CLAUDE_CODE_ENABLE_TODO_TOOLS = '1';
@@ -316,9 +317,9 @@ export class CliProcessManager extends EventEmitter {
   private spawnWith(args: string[]): void {
     // The bridge is spawned on VS Code's Node directly: a real executable needs no shell, and
     // without one a path with spaces reaches the bridge intact.
-    const codex = this.opts.engine === 'codex';
-    const useShell = process.platform === 'win32' && !codex;
-    const exe = codex ? process.execPath : this.opts.claudePath;
+    const bridged = isBridged(this.opts.engine);
+    const useShell = process.platform === 'win32' && !bridged;
+    const exe = bridged ? process.execPath : this.opts.claudePath;
     // The exact command line, always — not behind the debug flag.
     //
     // `CLI exited (1)` on its own says nothing: it does not say which binary,
@@ -611,10 +612,20 @@ function nativeCandidates(): string[] {
     : [path.join(bin, 'claude')];
 }
 
-/** Where npm puts a global `codex` when its folder is not on this process's PATH. */
-function codexCandidates(): string[] {
-  if (process.platform !== 'win32') return ['/usr/local/bin/codex', '/opt/homebrew/bin/codex'];
-  return process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm', 'codex.cmd')] : [];
+/**
+ * Where a bridged agent's CLI lands when its folder is not on this process's PATH: npm's global
+ * folder for Codex and Copilot, Antigravity's own installer folder (which it does not add to
+ * the PATH of a running editor).
+ */
+function bridgedCandidates(engine: string): string[] {
+  const win = process.platform === 'win32';
+  if (engine === 'antigravity') {
+    if (!win) return [path.join(os.homedir(), '.local', 'bin', 'agy'), '/usr/local/bin/agy'];
+    return process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')] : [];
+  }
+  const exe = engine === 'copilot' ? 'copilot' : 'codex';
+  if (!win) return [`/usr/local/bin/${exe}`, `/opt/homebrew/bin/${exe}`];
+  return process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm', `${exe}.cmd`)] : [];
 }
 
 function safeExists(p: string): boolean {

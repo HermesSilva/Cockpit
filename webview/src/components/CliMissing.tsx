@@ -1,7 +1,7 @@
 import type { Translator } from '../i18n';
+import { agentInfo } from '../util/engines';
 
 const DOCS_URL = 'https://docs.claude.com/en/docs/claude-code/overview';
-const CODEX_DOCS_URL = 'https://developers.openai.com/codex/cli';
 
 interface Props {
   t: Translator;
@@ -40,7 +40,7 @@ export function CliMissing({ t, engine, mode, error, onInstall, onLogin, onReche
         <button type="button" className="btn" onClick={onRecheck}>
           {t('cli.recheck')}
         </button>
-        <button type="button" className="btn" onClick={() => onDocs(engine === 'codex' ? CODEX_DOCS_URL : DOCS_URL)}>
+        <button type="button" className="btn" onClick={() => onDocs(agentInfo(engine)?.docsUrl ?? DOCS_URL)}>
           {t('cli.docs')}
         </button>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Translator } from '../i18n';
+import { agentInfo } from '../util/engines';
 import type { SkillState, SkillOverride, HookInjection } from '../../../shared/protocol';
 import { Portal } from './Portal';
 import { fmtTk } from '../util/format';
@@ -19,8 +20,9 @@ interface Props {
 }
 
 const OVERRIDES: SkillOverride[] = ['on', 'name-only', 'user-invocable-only', 'off'];
-// Codex only turns a skill on or off; offering the levels between would be a control that lies.
-const CODEX_OVERRIDES: SkillOverride[] = ['on', 'off'];
+// The other agents only turn a skill on or off; offering the levels between would be a control
+// that lies.
+const AGENT_OVERRIDES: SkillOverride[] = ['on', 'off'];
 
 // Known Claude Code hook events (the trigger each one fires on). DirectoryAdded is new
 // in 2.1.219 (fires after /add-dir or an SDK register_repo_root). An unknown event falls
@@ -196,7 +198,7 @@ export function SkillsModal({
                       t={t}
                       s={s}
                       maxMeta={maxMeta}
-                      overrides={engine === 'codex' ? CODEX_OVERRIDES : OVERRIDES}
+                      overrides={agentInfo(engine) ? AGENT_OVERRIDES : OVERRIDES}
                       onOverride={onOverride}
                     />
                   ))}

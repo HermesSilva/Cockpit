@@ -251,11 +251,11 @@ export const en = {
   'migration.close': 'Close',
   'tip.sess.assistant': 'Assistant messages',
   'controls.contextRange': 'Default usable window of {0} tokens. Usable maximum of {1}. The bar shows the active session window.',
-  'tip.ctx.context.codex': 'Tokens in use within the active window reported by Codex. The model maximum may be higher.',
-  'tip.ctx.cacheRead.codex': 'Tokens read from cache across all calls in this session. Repeated reads count again, so the total can exceed the active window.',
-  'tip.effort.est.codex': 'Estimated relative token use per effort level (high = 1x).',
-  'cmd.login.codex': 'Sign in to your ChatGPT account.',
-  'cmd.logout.codex': 'Sign out of your ChatGPT account.',
+  'tip.ctx.context.agent': 'Tokens in use within the active window reported by {agent}. The model maximum may be higher.',
+  'tip.ctx.cacheRead.agent': 'Tokens read from cache across all calls in this session. Repeated reads count again, so the total can exceed the active window.',
+  'tip.effort.est.agent': 'Estimated relative token use per effort level (high = 1x).',
+  'cmd.login.agent': 'Sign in to your {account} account.',
+  'cmd.logout.agent': 'Sign out of your {account} account.',
   'tip.sess.tools': 'Tool calls',
   'tip.sess.model': 'Model',
   'tip.sess.size': 'Size',
@@ -361,7 +361,7 @@ export const en = {
   'meta.conf.low': 'Low',
 
   'tip.ctrl.engine':
-    'Which agent answers in this tab: Claude Code (your Anthropic account) or Codex (your ChatGPT account). Tabs run side by side on different agents. A tab that already has a conversation keeps it: the other agent opens in a new tab.',
+    'Which agent answers in this tab: Claude Code (your Anthropic account), Codex (ChatGPT), Antigravity (Google) or GitHub Copilot (GitHub). Tabs run side by side on different agents. A tab that already has a conversation keeps it: another agent opens in a new tab.',
   'tip.ctrl.model':
     'Model running this session. "Default" follows your settings; pick a specific Opus/Sonnet/Haiku or enter a custom id. Applies on next message.',
   'tip.ctrl.effort':
@@ -517,6 +517,8 @@ export const en = {
   'controls.engine': 'Agent',
   'engine.claude': 'Claude Code',
   'engine.codex': 'Codex',
+  'engine.antigravity': 'Antigravity',
+  'engine.copilot': 'GitHub Copilot',
   'engine.tootega': 'Tootega Code',
   'controls.permission': 'Permission',
   'controls.applies': 'Applied on the next message (restarts the session).',
@@ -705,43 +707,45 @@ export const en = {
   'bubble.showLess': 'Show less',
   'confirm.cancel': 'Cancel',
 
-  // --- Codex tabs: the same keys, where the text names the agent. Picked by the lookup when the
-  // tab runs on Codex (a key without a variant is shared). ---
-  'onboarding.cli.codex': 'Install the Codex CLI',
-  'onboarding.signin.codex': 'Sign in to your ChatGPT account',
-  'about.cliOutdated.codex':
-    'New version {0} available. Update with: npm install -g @openai/codex@latest',
-  'about.cliBelowMin.codex':
-    'This Codex CLI is older than {0}, the version the Cockpit was tested with, and may not work. Update with: npm install -g @openai/codex@latest',
-  'about.install.tip.codex': 'Codex CLI not found. Click to install (npm).',
-  'composer.placeholder.codex': 'Ask Codex…  (Enter to send, Shift+Enter for newline)',
-  'guard.saving.codex':
-    'context at {0}% (limit {1}%) — Codex was asked to save its state and confirm',
-  'guard.reason.no-confirmation.codex': 'Codex did not confirm in the dictated format',
-  'tip.ctrl.model.codex':
+  // --- Tabs of the other agents (Codex, Antigravity, Copilot): the same keys, where the text
+  // names the agent. Written once for all of them, with the agent's words as tokens ({agent},
+  // {cli}, {account}, {exe}, {site}, {update}) filled from util/engines.ts. Picked by the lookup
+  // when the tab runs on one of them (a key without a variant is shared). ---
+  'onboarding.cli.agent': 'Install the {cli}',
+  'onboarding.signin.agent': 'Sign in to your {account} account',
+  'about.cliOutdated.agent':
+    'New version {0} available. Update with: {update}',
+  'about.cliBelowMin.agent':
+    'This {cli} is older than {0}, the version the Cockpit was tested with, and may not work. Update with: {update}',
+  'about.install.tip.agent': '{cli} not found. Click to install.',
+  'composer.placeholder.agent': 'Ask {agent}…  (Enter to send, Shift+Enter for newline)',
+  'guard.saving.agent':
+    'context at {0}% (limit {1}%) — {agent} was asked to save its state and confirm',
+  'guard.reason.no-confirmation.agent': '{agent} did not confirm in the dictated format',
+  'tip.ctrl.model.agent':
     'Model running this session. "Default" follows your settings; pick one from your account or enter a custom id. Applies on next message.',
-  'role.assistant.codex': 'Codex',
-  'export.assistant.codex': 'Codex',
-  'status.cliMissing.desc.codex':
-    'The Codex CLI was not found on your PATH. Install it or set the path in settings.',
-  'tip.login.desc.codex':
-    'Sign in to Codex in a terminal (runs `codex login`, in the browser). Credentials stay in the CLI.',
-  'tip.logout.desc.codex': 'Sign out from Codex (runs `codex logout` in a terminal).',
-  'tip.usage.desc.codex': 'ChatGPT account and Codex limits (5h / weekly). Fetched live on click.',
-  'usage.manage.codex': 'Manage usage on chatgpt.com',
-  'usage.est.waiting.codex': 'Codex did not report the account limits.',
-  'permission.body.codex': 'Codex wants to use {0}.',
-  'ask.title.codex': 'Codex has a question',
-  'empty.welcome.codex': 'Start a conversation with Codex.',
-  'empty.cliHint.codex': 'The Codex CLI must be installed and authenticated.',
-  'cli.missing.title.codex': 'Codex CLI not found',
-  'cli.missing.desc.codex':
-    'This tab runs on the official Codex CLI — it is not bundled. Install it (npm), then re-check. You still authenticate with your own ChatGPT account.',
-  'cli.auth.title.codex':
-    'Sign in to Codex',
-  'cli.auth.desc.codex':
-    'The Codex CLI is installed but not signed in, or its login expired. Sign in runs `codex login` in a terminal (browser) — your credentials stay in the CLI, never in the Cockpit. Then click "Re-check".',
-  'cli.install.codex': 'Install Codex',
+  'role.assistant.agent': '{agent}',
+  'export.assistant.agent': '{agent}',
+  'status.cliMissing.desc.agent':
+    'The {cli} was not found on your PATH. Install it or set the path in settings.',
+  'tip.login.desc.agent':
+    'Sign in to {agent} in a terminal (runs `{exe} login`, in the browser). Credentials stay in the CLI.',
+  'tip.logout.desc.agent': 'Sign out from {agent} (runs `{exe} logout` in a terminal).',
+  'tip.usage.desc.agent': '{account} account and {agent} limits (5h / weekly). Fetched live on click.',
+  'usage.manage.agent': 'Manage usage on {site}',
+  'usage.est.waiting.agent': '{agent} did not report the account limits.',
+  'permission.body.agent': '{agent} wants to use {0}.',
+  'ask.title.agent': '{agent} has a question',
+  'empty.welcome.agent': 'Start a conversation with {agent}.',
+  'empty.cliHint.agent': 'The {cli} must be installed and authenticated.',
+  'cli.missing.title.agent': '{cli} not found',
+  'cli.missing.desc.agent':
+    'This tab runs on the official {cli} — it is not bundled. Install it, then re-check. You still authenticate with your own {account} account.',
+  'cli.auth.title.agent':
+    'Sign in to {agent}',
+  'cli.auth.desc.agent':
+    'The {cli} is installed but not signed in, or its login expired. Sign in runs `{exe} login` in a terminal (browser) — your credentials stay in the CLI, never in the Cockpit. Then click "Re-check".',
+  'cli.install.agent': 'Install {agent}',
 };
 
 export type Strings = typeof en;

@@ -5,9 +5,9 @@
 <h1 align="center">Tootega Cockpit for Claude Code</h1>
 
 <p align="center">
-  <b>See everything Claude Code does. Approve what matters. Know what it costs.</b><br>
-  A full interface for Claude Code and Codex CLI with a streaming timeline, diffs and cache statistics,
-  native to VS Code.
+  <b>Four coding agents. One cockpit.</b><br>
+  <b>Claude Code · OpenAI Codex · Google Antigravity · GitHub Copilot</b> — side by side, tab by tab.<br>
+  See everything the agent does. Approve what matters. Know what it costs. Native to VS Code.
 </p>
 
 <p align="center">
@@ -21,19 +21,55 @@
   <img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Hero.gif" width="900" alt="A real turn in the Cockpit: the prompt streams into thinking, Grep and Read cards, a task checklist, a permission diff approved with one click, the test run and the final answer">
 </p>
 
-<p align="center"><sub>A real turn, recorded from the extension's own webview: Claude finds a bug, plans it,
+<p align="center"><sub>A real turn, recorded from the extension's own webview: the agent finds a bug, plans it,
 asks before editing, runs the tests, and reports.</sub></p>
 
-> **Unofficial.** Not affiliated with, endorsed by, or sponsored by Anthropic.
-> "Claude", "Claude Code" and "Anthropic" are trademarks of Anthropic, PBC, used here
-> only to describe interoperability. This project talks to the official Claude Code CLI;
-> it does not bundle or redistribute it.
+> **Unofficial.** Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google
+> or GitHub. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; "Codex" of OpenAI;
+> "Antigravity" and "Gemini" of Google LLC; "GitHub Copilot" of GitHub, Inc. — all used here
+> only to describe interoperability. This project talks to each vendor's **official CLI**; it
+> does not bundle or redistribute any of them, and it never touches their credentials.
 
-**The Cockpit is a presentation and control layer over the Claude Code CLI** — nothing more,
-on purpose. All orchestration (the agent loop, tools, subagents, context, cache, compaction,
-permissions, MCP, hooks, skills) **lives in the CLI** you already have. The extension renders
-the event stream the CLI emits and implements the client side of its interactive protocols,
-so every feature the CLI gains, the Cockpit can show.
+**The Cockpit is a presentation and control layer over the agent CLI you already have** —
+nothing more, on purpose. All orchestration (the agent loop, tools, subagents, context, cache,
+compaction, permissions, MCP, hooks, skills) **lives in the CLI**. The extension renders the
+event stream the CLI emits and implements the client side of its interactive protocols, so
+every feature the CLI gains, the Cockpit can show.
+
+---
+
+## 🚀 Four agents, one cockpit
+
+Stop switching windows, terminals and habits every time you switch models. Pick the agent **per
+tab**, in the **Agent** picker, and run them **side by side** on the same project — the same
+timeline, the same approvals, the same meters, whoever is answering.
+
+| Agent | Runs on | You sign in with | What you get |
+|---|---|---|---|
+| **Claude Code** | Anthropic's `claude` CLI | your Claude account or API key | the full experience, including cache keep-alive, Remote Control and the context guard |
+| **Codex** | OpenAI's `codex` CLI | your ChatGPT account or API key | GPT models, your ChatGPT plan and its 5-hour and weekly limits |
+| **Antigravity** | Google's `agy` CLI | your Google account | Gemini models with thinking levels, your Google AI plan and its 5-hour and weekly limits |
+| **GitHub Copilot** | GitHub's `copilot` CLI | your GitHub account | the models of your Copilot plan, each with the multiplier it costs |
+
+**The same cockpit for all four:**
+
+- 🧭 **One timeline** — streaming answers, thinking, and a card per tool call, whatever the agent.
+- 🛡️ **One way to stay in control** — approve, deny or always allow; **plan mode** with a plan you
+  review before anything runs; the agent's questions as real controls.
+- 📊 **One set of meters** — context window, tokens per turn, and each account's own plan and limits
+  where the agent publishes them.
+- 🗂️ **One list of conversations** — every saved context in the Hub, each card tagged with the agent
+  that wrote it. Open one and the tab goes to that agent.
+- 🔀 **Compare for real** — the same prompt, on the same code, in two tabs, with two different agents.
+  The Cockpit tells you what each one read, ran and spent.
+- 🔐 **Your accounts stay yours** — each agent signs in through its own official CLI. The Cockpit
+  drives the CLI; it never sees a password or a token.
+
+No lock-in, no proxy, no extra subscription: the Cockpit uses the plans you already pay for.
+
+> Each agent is exactly as capable as its own CLI. What one of them does not offer — Remote Control
+> outside Claude Code, account limits on Copilot — is hidden for that tab instead of faked. See
+> [Models, effort, and sessions](#models-effort-and-sessions) for the per-agent details.
 
 ---
 
@@ -102,7 +138,8 @@ the copy buttons copy the source. Or have the CLI rewrite it as a polished Markd
 | **License** | MIT (open source) |
 | **Type** | Visual Studio Code extension (React webview + TypeScript host) |
 | **Also for** | Visual Studio 2026 — [Cockpit for Visual Studio](https://github.com/HermesSilva/Cockpit4VS) |
-| **Channel to the engine** | `claude` in headless/streaming mode (`stream-json`) |
+| **Agents** | Claude Code · OpenAI Codex · Google Antigravity · GitHub Copilot — one per tab, side by side |
+| **Channel to the engine** | `claude` in headless/streaming mode (`stream-json`); the other agents through a bundled bridge to their own protocol |
 | **Engine tested against** | Claude Code CLI **2.1.x** (aligned with `2.1.265`; minimum `2.1.162`, which fixed Esc/interrupt being dropped in `stream-json` sessions; the model list is discovered, not pinned) |
 | **Languages** | pt-BR and international English (runtime switching) |
 
@@ -318,6 +355,7 @@ terminal mode.
 
 ## Table of contents
 
+- [Four agents, one cockpit](#-four-agents-one-cockpit)
 - [Why the Cockpit](#-why-the-cockpit)
 - [Features at a glance](#features-at-a-glance)
 - [Overview](#overview)
@@ -356,8 +394,9 @@ terminal mode.
 
 ## Overview
 
-The Cockpit gives Claude Code users a complete GUI inside VS Code, focused on
-**radical consumption transparency** and **fine-grained human control**:
+The Cockpit gives users of **Claude Code, Codex, Antigravity and GitHub Copilot** a complete GUI
+inside VS Code, focused on **radical consumption transparency** and **fine-grained human
+control**:
 
 - Chat with token-by-token streaming, *thinking* blocks, and a tool-call timeline.
 - A meter for the **context window**, **cache** (hit-rate / read / write), **cost**, and
@@ -434,6 +473,9 @@ The stream parser ([`src/cli/StreamParser.ts`](src/cli/StreamParser.ts)) is
 | VS Code | ≥ 1.90 | `engines.vscode` in the manifest |
 | Node.js | ≥ 20 | Needed only for build/dev |
 | Claude Code CLI | recent | `claude` on the `PATH`, **authenticated** |
+| Codex CLI *(optional)* | ≥ 0.179.0 | only for Codex tabs — `npm i -g @openai/codex`, then `codex login` |
+| Antigravity CLI *(optional)* | ≥ 1.6.4 | only for Antigravity tabs — Google's installer, then `agy login` |
+| GitHub Copilot CLI *(optional)* | ≥ 1.0.129 | only for Copilot tabs — `npm i -g @github/copilot`, then `copilot login` |
 | Git | any | Recommended for checkpoints (planned) |
 
 Tested against Claude CLI **2.1.x** (aligned with `2.1.223`; screenshots show `2.1.177`). The
@@ -793,23 +835,39 @@ context, and **never** write or log credentials.
   `/config` shows up without reloading the window), or the default observed in the `init` of a
   session with no per-tab override.
 - **Effort** is a fixed CLI enum: `low / medium / high / xhigh / max`.
-- **Agent** — **Claude Code** or OpenAI's **Codex CLI**, chosen per tab in the **Agent** combo, left
-  of Model (the only place). Tabs on different agents run side by side; a tab that already has a
-  conversation keeps it, and the other agent opens in a new tab. The Hub follows the active tab:
-  its header names that CLI, checks installation, version and sign-in, and Usage, MCP and Skills
-  are that agent's. Codex needs `npm i -g @openai/codex` (0.179.0 or later; `tootega.codexPath`
-  when it is not on `PATH`) and a ChatGPT account or API key. Its defaults are
-  `tootega.codexModel` and `tootega.codexEffort`.
+- **Agent** — **Claude Code**, OpenAI's **Codex**, Google's **Antigravity** or **GitHub Copilot**,
+  chosen per tab in the **Agent** combo, left of Model (the only place). Tabs on different agents
+  run side by side; a tab that already has a conversation keeps it, and another agent opens in a
+  new tab. The Hub follows the active tab: its header names that CLI, checks installation, version
+  and sign-in, and Usage, MCP and Skills are that agent's. Each one needs its own CLI, installed
+  and signed in (the Hub offers both when they are missing):
+
+  | Agent | Install | Sign in | Settings |
+  |---|---|---|---|
+  | Codex | `npm i -g @openai/codex` (0.179.0+) | `codex login` | `tootega.codexPath`, `codexModel`, `codexEffort` |
+  | Antigravity | Google's installer (1.6.4+) | `agy login` | `tootega.antigravityPath`, `antigravityModel`, `antigravityEffort` |
+  | GitHub Copilot | `npm i -g @github/copilot` (1.0.129+) | `copilot login` | `tootega.copilotPath`, `copilotModel`, `copilotEffort` |
+
+  The Model picker lists **that agent's** models: Antigravity's with their thinking levels as the
+  Effort, Copilot's with the multiplier each one costs in the plan.
   Hover over the context size in the model list to see the default and maximum usable windows
   when Codex reports both. The bar tracks the active window. Cache reads accumulate across calls.
   Claude Code background commands stream to individual read-only terminals.
 
-  What differs on a Codex tab: cost shows as zero (Codex reports none, and Claude's price table
-  would be wrong), there is no cache-life meter, no Remote Control, and a skill is only on or off.
-  Permission modes map to Codex's own: *Manual* asks for everything Codex does not trust, *Accept
-  edits* accepts edits inside the workspace, *Auto* uses Codex's reviewer, *Bypass* runs with full
-  access. Only conversations started in the Cockpit are listed.
-- **Subagents and workflows** — `tootega.allowAgents`, off by default, for both agents.
+  What differs on a tab of another vendor's agent: cost shows as zero (none of them reports a
+  price, and Claude's price table would be wrong — even for a Claude model served by another
+  plan), there is no cache-life meter, no Remote Control, and a skill is only on or off.
+  Permission modes map to each agent's own: *Manual* asks, *Accept edits* accepts edits inside the
+  workspace, *Auto* uses the agent's own reviewer, *Bypass* stops asking. Only conversations
+  started in the Cockpit are listed.
+
+  Honest limits of the two newest agents: a **rewind** removes the messages from the view, but
+  Antigravity and Copilot keep remembering them (their protocol has no way to cut a conversation,
+  and the Cockpit says so); a message sent while a turn runs waits for the next one; Copilot
+  publishes its models but **not** its account limits, so its Usage panel shows the account only;
+  and Copilot's protocol support is a public preview on GitHub's side.
+- **Subagents and workflows** — `tootega.allowAgents`, off by default (Claude Code and Codex;
+  Antigravity and Copilot have no such switch).
 - **Local engine** — `tootega.tootegaEnabled` (off by default) adds **Tootega Code** to the Agent
   combo. One tab at a time; it needs the TootegaEngine server up (`serve.cmd`;
   `tootega.tootegaServer` says where).
@@ -1065,6 +1123,9 @@ All under **Settings → Extensions → Tootega Cockpit** (prefix `tootega.`):
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `claudePath` | string | `claude` | Path to the Claude Code CLI executable |
+| `codexPath` · `antigravityPath` · `copilotPath` | string | `codex` · `agy` · `copilot` | Path to each of the other agents' CLI |
+| `codexModel` · `antigravityModel` · `copilotModel` | string | `default` | Default model of that agent's tabs; `default` is the agent's own |
+| `codexEffort` · `antigravityEffort` · `copilotEffort` | enum | `default` | Default reasoning effort of that agent's tabs |
 | `language` | enum | `auto` | UI: `auto` (follows VS Code) / `pt-BR` / `en` |
 | `model` | enum | `default` | Default model for new sessions; reflected in the panel dropdown |
 | `effort` | enum | `default` | Default effort (`low`…`max`); `default` uses the CLI's `effortLevel` |
@@ -1338,6 +1399,7 @@ See the detailed status in
 
 - Do not compete with the official extension at 1:1 parity — the differentiator is
   **consumption transparency and fine-grained control**.
+- Do not become an agent. The Cockpit drives four vendors' CLIs and reimplements none of them.
 - Do not talk to the Anthropic API directly **for the agent loop** — that channel is the
   **CLI**. The only exception is a few **clean, isolated** utility calls with the local OAuth
   token (real usage, voice STT, dictation correction); see

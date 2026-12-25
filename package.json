@@ -3,7 +3,7 @@
   "displayName": "Tootega Cockpit for Claude Code",
   "description": "%ext.description%",
   "icon": "media/icon.png",
-  "version": "1.0.291",
+  "version": "1.0.294",
   "publisher": "HermesSilva",
   "license": "MIT",
   "author": {
@@ -27,9 +27,16 @@
   "keywords": [
     "claude",
     "claude code",
+    "codex",
+    "antigravity",
+    "gemini",
+    "github copilot",
+    "copilot",
     "ai",
     "agent",
-    "anthropic"
+    "multi-agent",
+    "anthropic",
+    "openai"
   ],
   "main": "./dist/extension.js",
   "l10n": "./l10n",
@@ -211,6 +218,16 @@
           "default": "codex",
           "description": "%cfg.codexPath%"
         },
+        "tootega.antigravityPath": {
+          "type": "string",
+          "default": "agy",
+          "description": "%cfg.antigravityPath%"
+        },
+        "tootega.copilotPath": {
+          "type": "string",
+          "default": "copilot",
+          "description": "%cfg.copilotPath%"
+        },
         "tootega.tootegaPath": {
           "type": "string",
           "default": "agent.exe",
@@ -275,6 +292,41 @@
           ],
           "default": "default",
           "description": "%cfg.codexEffort%"
+        },
+        "tootega.antigravityModel": {
+          "type": "string",
+          "default": "default",
+          "description": "%cfg.antigravityModel%"
+        },
+        "tootega.antigravityEffort": {
+          "type": "string",
+          "enum": [
+            "default",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": "default",
+          "description": "%cfg.antigravityEffort%"
+        },
+        "tootega.copilotModel": {
+          "type": "string",
+          "default": "default",
+          "description": "%cfg.copilotModel%"
+        },
+        "tootega.copilotEffort": {
+          "type": "string",
+          "enum": [
+            "default",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": "default",
+          "description": "%cfg.copilotEffort%"
         },
         "tootega.autoResumeLastSession": {
           "type": "boolean",

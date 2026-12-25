@@ -51,11 +51,23 @@ const bridgeCtx = await esbuild.context({
   target: 'node20',
 });
 
+// 4) ACP bridge — the same idea for the agents that speak the Agent Client Protocol (Antigravity
+//    CLI, GitHub Copilot CLI): see shared/acp/bridge.ts.
+const acpCtx = await esbuild.context({
+  ...common,
+  entryPoints: ['shared/acp/bridge.ts'],
+  outfile: 'dist/acp-bridge.js',
+  platform: 'node',
+  format: 'cjs',
+  target: 'node20',
+});
+
+const all = [hostCtx, webCtx, bridgeCtx, acpCtx];
 if (watch) {
-  await Promise.all([hostCtx.watch(), webCtx.watch(), bridgeCtx.watch()]);
+  await Promise.all(all.map((c) => c.watch()));
   console.log('[esbuild] watching…');
 } else {
-  await Promise.all([hostCtx.rebuild(), webCtx.rebuild(), bridgeCtx.rebuild()]);
-  await Promise.all([hostCtx.dispose(), webCtx.dispose(), bridgeCtx.dispose()]);
+  await Promise.all(all.map((c) => c.rebuild()));
+  await Promise.all(all.map((c) => c.dispose()));
   console.log('[esbuild] build complete');
 }

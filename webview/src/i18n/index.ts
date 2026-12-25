@@ -1,6 +1,7 @@
 // The webview's i18n layer. Runtime locale switching, interpolation {0}, {1}…
 import { en, type Strings } from './en';
 import { ptBR } from './pt-br';
+import { agentInfo, fillAgent } from '../util/engines';
 
 export type LocaleId = 'en' | 'pt-BR';
 
@@ -16,14 +17,19 @@ export function normalizeLocale(raw: string | undefined): LocaleId {
   return raw.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en';
 }
 
-/** `engine` 'codex': texts that name the agent come from their `<key>.codex` variant. */
+/**
+ * `engine`: on a tab of another agent (Codex, Antigravity, Copilot), texts that name the agent
+ * come from their `<key>.agent` variant, with that agent's words filled in.
+ */
 export function createTranslator(localeRaw: string | undefined, engine?: string) {
   const locale = normalizeLocale(localeRaw);
   const table = catalogs[locale];
+  const agent = agentInfo(engine);
   return function t(key: keyof Strings, ...args: (string | number)[]): string {
-    const variant = `${key}.codex` as keyof Strings;
+    const variant = `${key}.agent` as keyof Strings;
     let s: string =
-      (engine === 'codex' ? (table[variant] ?? en[variant]) : undefined) ?? table[key] ?? en[key] ?? String(key);
+      (agent ? (table[variant] ?? en[variant]) : undefined) ?? table[key] ?? en[key] ?? String(key);
+    if (agent) s = fillAgent(s, agent);
     args.forEach((a, i) => {
       s = s.replace(new RegExp(`\\{${i}\\}`, 'g'), String(a));
     });

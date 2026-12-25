@@ -1,3 +1,4 @@
+import { agentInfo } from '../util/engines';
 import { useEffect } from 'react';
 import { Portal } from './Portal';
 import type { Translator } from '../i18n';
@@ -15,6 +16,8 @@ interface Props {
   t: Translator;
   locale: string;
   usage: UsageData | null; // null = carregando (dado quente em busca)
+  /** The agent the panel is about: it decides how the plan is named. */
+  engine?: string;
   onClose: () => void;
   onManage: () => void;
   onEnableTracking: () => void;
@@ -31,7 +34,7 @@ function sessionKindLabel(t: Translator, kind: string): string {
 
 // "Account & Usage" modal (Usage button). It reproduces the CLI's /usage: exact account
 // (auth status) + janelas de limite reais (API OAuth, read-only).
-export function UsageModal({ t, locale, usage, onClose, onManage, onEnableTracking }: Props) {
+export function UsageModal({ t, locale, usage, engine, onClose, onManage, onEnableTracking }: Props) {
   const live = !!usage && usage.source !== 'estimate';
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -66,7 +69,7 @@ export function UsageModal({ t, locale, usage, onClose, onManage, onEnableTracki
                   <Row k={t('usage.authMethod')} v={authLabel(usage.account.authMethod)} />
                   {usage.account.email && <Row k={t('usage.email')} v={usage.account.email} />}
                   {usage.account.orgName && <Row k={t('usage.org')} v={usage.account.orgName} />}
-                  {usage.account.plan && <Row k={t('usage.plan')} v={planLabel(usage.account.plan, usage.account.authMethod)} accent />}
+                  {usage.account.plan && <Row k={t('usage.plan')} v={planLabel(usage.account.plan, engine)} accent />}
                   {usage.account.loginExpiresAt && (
                     <Row
                       k={t('usage.loginExpires')}
@@ -129,7 +132,10 @@ export function UsageModal({ t, locale, usage, onClose, onManage, onEnableTracki
               {hasFigure(usage.buckets.fiveHour) && (
                 <Meter t={t} locale={locale} label={t('usage.currentSession')} tone="warm" live={live} b={usage.buckets.fiveHour} />
               )}
-              <Meter t={t} locale={locale} label={t('usage.weeklyAll')} tone="cool" live={live} b={usage.buckets.sevenDay} />
+              {/* Another vendor's agent that reports no limits has no meter to show, not an empty one. */}
+              {(usage.buckets.sevenDay || !agentInfo(engine)) && (
+                <Meter t={t} locale={locale} label={t('usage.weeklyAll')} tone="cool" live={live} b={usage.buckets.sevenDay} />
+              )}
               {usage.buckets.weeklyScoped?.map((b) => (
                 <Meter key={b.label} t={t} locale={locale} label={t('usage.weeklyModel', b.label)} tone="cool" live={live} b={b} />
               ))}
@@ -528,9 +534,12 @@ function authLabel(m?: string): string {
   if (m === 'apiKey') return 'API key';
   return m || '—';
 }
-function planLabel(plan: string, authMethod?: string): string {
-  const brand = authMethod?.toLowerCase() === 'chatgpt' ? 'ChatGPT' : 'Claude';
-  return `${brand} ${plan.charAt(0).toUpperCase()}${plan.slice(1)}`;
+/** "max" -> "Claude Max", "plus" -> "ChatGPT Plus"; a plan already told by its full name is kept. */
+function planLabel(plan: string, engine?: string): string {
+  const agent = agentInfo(engine);
+  const brand = agent ? agent.planBrand : 'Claude';
+  const name = `${plan.charAt(0).toUpperCase()}${plan.slice(1)}`;
+  return brand && !plan.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name;
 }
 
 // "Resets in 3h" / "3d" / "12m" a partir do ISO de reset.

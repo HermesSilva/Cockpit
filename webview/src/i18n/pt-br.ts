@@ -176,11 +176,11 @@ export const ptBR: Partial<Strings> = {
   'migration.close': 'Fechar',
   'tip.sess.assistant': 'Mensagens do assistente',
   'controls.contextRange': 'Janela útil padrão de {0} tokens. Máximo útil de {1}. A barra mostra a janela ativa da sessão.',
-  'tip.ctx.context.codex': 'Tokens em uso na janela ativa informada pelo Codex. O máximo do modelo pode ser maior.',
-  'tip.ctx.cacheRead.codex': 'Tokens lidos do cache em todas as chamadas da sessão. Leituras repetidas contam novamente e o total pode superar a janela ativa.',
-  'tip.effort.est.codex': 'Estimativa de consumo relativo por nível de esforço (high = 1x).',
-  'cmd.login.codex': 'Entre na sua conta do ChatGPT.',
-  'cmd.logout.codex': 'Saia da sua conta do ChatGPT.',
+  'tip.ctx.context.agent': 'Tokens em uso na janela ativa informada pelo {agent}. O máximo do modelo pode ser maior.',
+  'tip.ctx.cacheRead.agent': 'Tokens lidos do cache em todas as chamadas da sessão. Leituras repetidas contam novamente e o total pode superar a janela ativa.',
+  'tip.effort.est.agent': 'Estimativa de consumo relativo por nível de esforço (high = 1x).',
+  'cmd.login.agent': 'Entre na sua conta do {account}.',
+  'cmd.logout.agent': 'Saia da sua conta do {account}.',
   'tip.sess.tools': 'Chamadas de tool',
   'tip.sess.model': 'Modelo',
   'tip.sess.size': 'Tamanho',
@@ -284,7 +284,7 @@ export const ptBR: Partial<Strings> = {
   'meta.conf.low': 'Baixa',
 
   'tip.ctrl.engine':
-    'Qual agente responde nesta aba: Claude Code (sua conta da Anthropic) ou Codex (sua conta ChatGPT). As abas rodam lado a lado com agentes diferentes. Uma aba que já tem conversa a mantém: o outro agente abre em uma nova aba.',
+    'Qual agente responde nesta aba: Claude Code (sua conta da Anthropic), Codex (ChatGPT), Antigravity (Google) ou GitHub Copilot (GitHub). As abas rodam lado a lado com agentes diferentes. Uma aba que já tem conversa a mantém: outro agente abre em uma nova aba.',
   'tip.ctrl.model':
     'Modelo desta sessão. "Padrão" segue suas settings; escolha um Opus/Sonnet/Haiku específico ou digite um id custom. Vale na próxima mensagem.',
   'tip.ctrl.effort':
@@ -440,6 +440,8 @@ export const ptBR: Partial<Strings> = {
   'controls.engine': 'Agente',
   'engine.claude': 'Claude Code',
   'engine.codex': 'Codex',
+  'engine.antigravity': 'Antigravity',
+  'engine.copilot': 'GitHub Copilot',
   'engine.tootega': 'Tootega Code',
   'controls.permission': 'Permissão',
   'controls.applies': 'Aplica na próxima mensagem (reinicia a sessão).',
@@ -666,40 +668,40 @@ export const ptBR: Partial<Strings> = {
 
   // --- Codex tabs: the same keys, where the text names the agent. Picked by the lookup when the
   // tab runs on Codex (a key without a variant is shared). ---
-  'onboarding.cli.codex': 'Instale o Codex CLI',
-  'onboarding.signin.codex': 'Entre na sua conta ChatGPT',
-  'about.cliOutdated.codex':
-    'Nova versão {0} disponível. Atualize com: npm install -g @openai/codex@latest',
-  'about.cliBelowMin.codex':
-    'Este Codex CLI é anterior à {0}, a versão com que o Cockpit foi testado, e pode não funcionar. Atualize com: npm install -g @openai/codex@latest',
-  'about.install.tip.codex': 'Codex CLI não encontrado. Clique para instalar (npm).',
-  'composer.placeholder.codex': 'Pergunte ao Codex…  (Enter envia, Shift+Enter quebra linha)',
-  'guard.saving.codex':
-    'contexto em {0}% (limite {1}%) — o Codex foi instruído a salvar o estado e confirmar',
-  'guard.reason.no-confirmation.codex': 'o Codex não confirmou no formato ditado',
-  'tip.ctrl.model.codex':
+  'onboarding.cli.agent': 'Instale o {cli}',
+  'onboarding.signin.agent': 'Entre na sua conta {account}',
+  'about.cliOutdated.agent':
+    'Nova versão {0} disponível. Atualize com: {update}',
+  'about.cliBelowMin.agent':
+    'Este {cli} é anterior à {0}, a versão com que o Cockpit foi testado, e pode não funcionar. Atualize com: {update}',
+  'about.install.tip.agent': '{cli} não encontrado. Clique para instalar.',
+  'composer.placeholder.agent': 'Pergunte ao {agent}…  (Enter envia, Shift+Enter quebra linha)',
+  'guard.saving.agent':
+    'contexto em {0}% (limite {1}%) — o {agent} foi instruído a salvar o estado e confirmar',
+  'guard.reason.no-confirmation.agent': 'o {agent} não confirmou no formato ditado',
+  'tip.ctrl.model.agent':
     'Modelo desta sessão. "Padrão" segue suas settings; escolha um da sua conta ou digite um id custom. Vale na próxima mensagem.',
-  'role.assistant.codex': 'Codex',
-  'export.assistant.codex': 'Codex',
-  'status.cliMissing.desc.codex':
-    'O Codex CLI não foi encontrado no PATH. Instale-o ou ajuste o caminho nas configurações.',
-  'tip.login.desc.codex':
-    'Entra no Codex num terminal (roda `codex login`, no navegador). Credenciais ficam no CLI.',
-  'tip.logout.desc.codex': 'Sai do Codex (roda `codex logout` num terminal).',
-  'tip.usage.desc.codex':
-    'Conta ChatGPT e limites do Codex (5h / semana). Busca ao vivo ao clicar.',
-  'usage.manage.codex': 'Gerenciar uso no chatgpt.com',
-  'usage.est.waiting.codex': 'O Codex não informou os limites da conta.',
-  'permission.body.codex': 'O Codex quer usar {0}.',
-  'ask.title.codex': 'O Codex tem uma pergunta',
-  'empty.welcome.codex': 'Inicie uma conversa com o Codex.',
-  'empty.cliHint.codex': 'O Codex CLI precisa estar instalado e autenticado.',
-  'cli.missing.title.codex': 'Codex CLI não encontrado',
-  'cli.missing.desc.codex':
-    'Esta aba roda no Codex CLI oficial — ele não é empacotado. Instale (npm) e verifique de novo. A autenticação continua sendo na sua própria conta ChatGPT.',
-  'cli.auth.title.codex':
-    'Entrar no Codex',
-  'cli.auth.desc.codex':
-    'O Codex CLI está instalado, mas não autenticado, ou o login expirou. Entrar roda `codex login` num terminal (navegador) — suas credenciais ficam no CLI, nunca no Cockpit. Depois clique em "Verificar novamente".',
-  'cli.install.codex': 'Instalar Codex',
+  'role.assistant.agent': '{agent}',
+  'export.assistant.agent': '{agent}',
+  'status.cliMissing.desc.agent':
+    'O {cli} não foi encontrado no PATH. Instale-o ou ajuste o caminho nas configurações.',
+  'tip.login.desc.agent':
+    'Entra no {agent} num terminal (roda `{exe} login`, no navegador). Credenciais ficam no CLI.',
+  'tip.logout.desc.agent': 'Sai do {agent} (roda `{exe} logout` num terminal).',
+  'tip.usage.desc.agent':
+    'Conta {account} e limites do {agent} (5h / semana). Busca ao vivo ao clicar.',
+  'usage.manage.agent': 'Gerenciar uso no {site}',
+  'usage.est.waiting.agent': 'O {agent} não informou os limites da conta.',
+  'permission.body.agent': 'O {agent} quer usar {0}.',
+  'ask.title.agent': 'O {agent} tem uma pergunta',
+  'empty.welcome.agent': 'Inicie uma conversa com o {agent}.',
+  'empty.cliHint.agent': 'O {cli} precisa estar instalado e autenticado.',
+  'cli.missing.title.agent': '{cli} não encontrado',
+  'cli.missing.desc.agent':
+    'Esta aba roda no {cli} oficial — ele não é empacotado. Instale e verifique de novo. A autenticação continua sendo na sua própria conta {account}.',
+  'cli.auth.title.agent':
+    'Entrar no {agent}',
+  'cli.auth.desc.agent':
+    'O {cli} está instalado, mas não autenticado, ou o login expirou. Entrar roda `{exe} login` num terminal (navegador) — suas credenciais ficam no CLI, nunca no Cockpit. Depois clique em "Verificar novamente".',
+  'cli.install.agent': 'Instalar {agent}',
 };

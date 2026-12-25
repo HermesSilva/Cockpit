@@ -7,6 +7,16 @@ const pkg = require('../../package.json');
 const EXT_ID = `${pkg.publisher}.${pkg.name}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const DISMISS = `tell application "System Events"
+  repeat with p in (every process)
+    try
+      repeat with w in (every window of p)
+        if exists (button "Don't Allow" of w) then click button "Don't Allow" of w
+      end repeat
+    end try
+  end repeat
+end tell`;
+
 // COCKPIT_SCREENSHOT_DIR: also capture the real screen at a few points (macOS: screencapture).
 // Used by CI to bring back what VS Code on a Mac actually shows; a no-op everywhere else.
 const SHOT_DIR = process.env.COCKPIT_SCREENSHOT_DIR;
@@ -15,7 +25,18 @@ async function screenshot(name, settleMs = 4000) {
   const { execFileSync } = require('node:child_process');
   const { mkdirSync } = require('node:fs');
   mkdirSync(SHOT_DIR, { recursive: true });
+  // Only the Cockpit and the editor: no Chat panel, no toasts (the --disable-extensions one).
+  await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(undefined, () => {});
+  await vscode.commands.executeCommand('notifications.clearAll').then(undefined, () => {});
   await sleep(settleMs);
+  // The runner's own agent raises a "find devices on local networks" prompt over the screen.
+  // Best effort: answer it through System Events (fails silently without Accessibility).
+  try {
+    execFileSync('osascript', ['-e', DISMISS], { timeout: 8000, stdio: 'ignore' });
+    await sleep(800);
+  } catch {
+    /* no prompt, or no Accessibility permission */
+  }
   execFileSync('screencapture', ['-x', require('node:path').join(SHOT_DIR, `${name}.png`)]);
   console.log(`  shot  ${name}.png`);
 }

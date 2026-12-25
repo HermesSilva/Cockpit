@@ -19,6 +19,8 @@ writeFileSync(join(workspace, '.vscode', 'settings.json'), JSON.stringify({
   'workbench.startupEditor': 'none',
   'workbench.tips.enabled': false,
   'chat.commandCenter.enabled': false,
+  'chat.disableAIFeatures': true,
+  'workbench.secondarySideBar.defaultVisibility': 'hidden',
 }, null, 2));
 
 // Launched from inside VS Code (its terminal, an agent), this variable is inherited and would

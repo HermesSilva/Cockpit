@@ -15,9 +15,10 @@ const ROOT = process.env.SHOWCASE_ROOT;
 const PROMPT =
   process.env.SHOWCASE_PROMPT ||
   'How does the Cockpit stop the Claude CLI together with every child process it started, ' +
-    'on Windows versus macOS/Linux? Keep a todo list as you go, read the relevant code with ' +
-    'Read, Grep and Glob only (no shell commands), and finish with one compact comparison ' +
-    'table (at most 5 rows).';
+    'on Windows versus macOS/Linux? Keep a todo list as you go. Read the code with the Read ' +
+    'tool only: src/cli/CliProcessManager.ts (spawnWith, stop, killGroup), ' +
+    'src/panel/ChatViewProvider.ts (dispose) and test/ProcessGroupKill.test.ts. Finish with ' +
+    'one compact comparison table (at most 5 rows).';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (m) => console.log(`[showcase] ${m}`);
 
@@ -209,10 +210,27 @@ async function captureLinux(out) {
   c.close();
 }
 
+/**
+ * Linux under Xvfb has no window manager, so "maximized" means nothing and the window keeps
+ * Electron's default size. Size the native window through the browser target instead.
+ */
+async function sizeWindow(width, height) {
+  const version = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json();
+  const page = (await targets()).find((t) => t.type === 'page' && /workbench/.test(t.url));
+  if (!version.webSocketDebuggerUrl || !page) return;
+  const b = await connect(version.webSocketDebuggerUrl);
+  const { windowId } = await b.send('Browser.getWindowForTarget', { targetId: page.id });
+  await b.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+  await b.send('Browser.setWindowBounds', { windowId, bounds: { left: 0, top: 0, width, height } });
+  b.close();
+  await sleep(1000);
+}
+
 // ---- the run -------------------------------------------------------------------------------
 async function run() {
   const ext = vscode.extensions.all.find((e) => e.id.toLowerCase() === 'hermessilva.tootega-cockpit');
   await ext.activate();
+  if (process.platform === 'linux') await sizeWindow(1920, 1080);
   const run = (cmd, ...a) => vscode.commands.executeCommand(cmd, ...a).then(undefined, () => {});
 
   // The left half: the very code the question is about.

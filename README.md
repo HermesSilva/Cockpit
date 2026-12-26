@@ -598,6 +598,7 @@ Available scripts ([`package.json`](package.json)):
 | `watch` | build in watch mode |
 | `typecheck` | `tsc --noEmit` over both tsconfigs (host and webview) |
 | `test` / `test:watch` | Vitest |
+| `test:integration` | the extension inside a real VS Code (`@vscode/test-electron`); on Linux run it under `xvfb-run -a` |
 | `vscode:prepublish` | production build (`esbuild.mjs --production`) |
 | `package` | `npm version patch` → build → `vsce package` |
 | `vsix` | typecheck → bump → build → `vsce package` |
@@ -605,6 +606,9 @@ Available scripts ([`package.json`](package.json)):
 On Windows there are also `package-vsix.ps1` / `package-vsix.cmd` as shortcuts; on
 macOS/Linux use `./package-vsix.sh [out.vsix]`. For the dev host, `./run-dev.sh` mirrors
 `run-dev.ps1`.
+CI (`.github/workflows/cross-platform.yml`) runs typecheck, tests, packaging, the integration
+suite, the webview harness and — with the `CLAUDE_CODE_OAUTH_TOKEN` secret — the live tests on
+**macOS and Ubuntu** for every PR; Windows is the development machine.
 Build output lands in `dist/` (`extension.js`, `webview/main.js`, `webview/main.css`).
 Packaging boundaries are controlled by [`.vscodeignore`](.vscodeignore) — only `dist/`,
 `l10n/`, `media/`, `package.nls*.json`, `LICENSE`, and `README.md` ship in the `.vsix`.
@@ -1041,14 +1045,18 @@ CLI's system prompt.
   the directive vanish mid-conversation without anyone noticing.
 - **The text is a template, validated against your machine**
   ([`SystemPromptTemplate.ts`](src/cli/SystemPromptTemplate.ts)):
-  `${defaultShell}` · `${psVersion}` · `${winPathStyle}` · `${projectPathWin}` ·
-  `${projectPathGitBash}` · `${projectPathWsl}` · `${wslRow}` · `${os}` · `${tempDir}`.
+  `${defaultShell}` · `${psVersion}` · `${winPathStyle}` · `${projectPath}` · `${projectPathWin}` ·
+  `${projectPathGitBash}` · `${projectPathWsl}` · `${wslRow}` · `${bsdRow}` · `${os}` · `${tempDir}`.
   A line whose placeholder points at something not installed here — no WSL, no Git Bash — is
   **dropped whole**: describing a shell the machine does not have is worse than saying nothing.
   An unknown `${name}` is kept verbatim rather than invented or blanked.
 - The default content is a shell-discipline directive (which interpreter, which path style,
   where `/tmp` does and does not exist), which is exactly the class of mistake that costs a
-  broken command.
+  broken command. It comes **per OS**: the published default describes Windows (PowerShell,
+  Git Bash, WSL); on macOS and Linux, while you keep it untouched, a POSIX version is used
+  instead — login shell, real temp folder, heredocs, and the BSD-userland note on macOS
+  (`${bsdRow}`). Git Bash and WSL rows never appear off Windows. A customised text is used as
+  written on every OS.
 - **Delivered by file, not by argument.** Measured on Windows: passed inline, a multi-line text
   containing `|`, `$` or backticks is mangled by `cmd.exe` under `shell:true` and reaches the
   model empty — an injected sentinel came back `MISSING`. Through

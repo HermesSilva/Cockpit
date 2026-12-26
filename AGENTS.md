@@ -163,6 +163,17 @@ claude -p --output-format stream-json --input-format stream-json --verbose
 | Testing | Vitest (unit), `@vscode/test-electron` (integration) |
 | Packaging | `vsce` / `ovsx` (Open VSX for forks) |
 
+**macOS and Linux are first-class, tested off this machine.** `.github/workflows/cross-platform.yml`
+runs unit, integration (`test/integration/`), the webview harness and the live tests on macOS and
+Ubuntu; `showcase.yml` produces the per-OS Marketplace images. Two constraints follow:
+- `tootega.systemPrompt.text` has **two defaults**: the published one (Windows, in `package.json`)
+  and `POSIX_DEFAULT_TEMPLATE` (`src/cli/SystemPromptTemplate.ts`), swapped in by
+  `platformTemplate()` while the user keeps the published text. A change to the directive goes
+  into both, or one OS silently keeps the old rule.
+- Anything that spawns, kills or reads paths has a POSIX branch that only CI exercises
+  (`test/ProcessGroupKill.test.ts` is the example): a change there is not verified until the
+  macOS/Ubuntu jobs are green.
+
 ---
 
 ## 4. Feature catalog

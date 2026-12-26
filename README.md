@@ -24,6 +24,17 @@
 <p align="center"><sub>A real turn, recorded from the extension's own webview: the agent finds a bug, plans it,
 asks before editing, runs the tests, and reports.</sub></p>
 
+<table>
+<tr>
+<td align="center" width="33%"><a href="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Windows.png"><img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Windows.png" alt="The Cockpit in VS Code on Windows: the Hub with live meters, the source on the left, a finished turn with its task list, Read cards and a comparison table"></a><br><sub><b>Windows</b></sub></td>
+<td align="center" width="33%"><a href="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20macOS.png"><img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20macOS.png" alt="The same turn in VS Code on macOS"></a><br><sub><b>macOS</b></sub></td>
+<td align="center" width="33%"><a href="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Linux.png"><img src="https://raw.githubusercontent.com/HermesSilva/Cockpit/master/images/Cockpit%20Linux.png" alt="The same turn in VS Code on Linux"></a><br><sub><b>Linux</b></sub></td>
+</tr>
+</table>
+
+<p align="center"><sub>Windows, macOS and Linux: real VS Code windows, each answered by the real
+<code>claude</code> CLI on a clean machine — captured by the <code>showcase</code> workflow.</sub></p>
+
 > **Unofficial.** Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google
 > or GitHub. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; "Codex" of OpenAI;
 > "Antigravity" and "Gemini" of Google LLC; "GitHub Copilot" of GitHub, Inc. — all used here
@@ -587,6 +598,7 @@ Available scripts ([`package.json`](package.json)):
 | `watch` | build in watch mode |
 | `typecheck` | `tsc --noEmit` over both tsconfigs (host and webview) |
 | `test` / `test:watch` | Vitest |
+| `test:integration` | the extension inside a real VS Code (`@vscode/test-electron`); on Linux run it under `xvfb-run -a` |
 | `vscode:prepublish` | production build (`esbuild.mjs --production`) |
 | `package` | `npm version patch` → build → `vsce package` |
 | `vsix` | typecheck → bump → build → `vsce package` |
@@ -594,6 +606,9 @@ Available scripts ([`package.json`](package.json)):
 On Windows there are also `package-vsix.ps1` / `package-vsix.cmd` as shortcuts; on
 macOS/Linux use `./package-vsix.sh [out.vsix]`. For the dev host, `./run-dev.sh` mirrors
 `run-dev.ps1`.
+CI (`.github/workflows/cross-platform.yml`) runs typecheck, tests, packaging, the integration
+suite, the webview harness and — with the `CLAUDE_CODE_OAUTH_TOKEN` secret — the live tests on
+**macOS and Ubuntu** for every PR; Windows is the development machine.
 Build output lands in `dist/` (`extension.js`, `webview/main.js`, `webview/main.css`).
 Packaging boundaries are controlled by [`.vscodeignore`](.vscodeignore) — only `dist/`,
 `l10n/`, `media/`, `package.nls*.json`, `LICENSE`, and `README.md` ship in the `.vsix`.
@@ -1030,14 +1045,18 @@ CLI's system prompt.
   the directive vanish mid-conversation without anyone noticing.
 - **The text is a template, validated against your machine**
   ([`SystemPromptTemplate.ts`](src/cli/SystemPromptTemplate.ts)):
-  `${defaultShell}` · `${psVersion}` · `${winPathStyle}` · `${projectPathWin}` ·
-  `${projectPathGitBash}` · `${projectPathWsl}` · `${wslRow}` · `${os}` · `${tempDir}`.
+  `${defaultShell}` · `${psVersion}` · `${winPathStyle}` · `${projectPath}` · `${projectPathWin}` ·
+  `${projectPathGitBash}` · `${projectPathWsl}` · `${wslRow}` · `${bsdRow}` · `${os}` · `${tempDir}`.
   A line whose placeholder points at something not installed here — no WSL, no Git Bash — is
   **dropped whole**: describing a shell the machine does not have is worse than saying nothing.
   An unknown `${name}` is kept verbatim rather than invented or blanked.
 - The default content is a shell-discipline directive (which interpreter, which path style,
   where `/tmp` does and does not exist), which is exactly the class of mistake that costs a
-  broken command.
+  broken command. It comes **per OS**: the published default describes Windows (PowerShell,
+  Git Bash, WSL); on macOS and Linux, while you keep it untouched, a POSIX version is used
+  instead — login shell, real temp folder, heredocs, and the BSD-userland note on macOS
+  (`${bsdRow}`). Git Bash and WSL rows never appear off Windows. A customised text is used as
+  written on every OS.
 - **Delivered by file, not by argument.** Measured on Windows: passed inline, a multi-line text
   containing `|`, `$` or backticks is mangled by `cmd.exe` under `shell:true` and reaches the
   model empty — an injected sentinel came back `MISSING`. Through

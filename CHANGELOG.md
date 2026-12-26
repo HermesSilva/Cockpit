@@ -6,6 +6,22 @@ and the project adopts semantic versioning.
 
 ## [Unreleased]
 
+## [1.0.298] - 2026-12-25
+
+### Added
+- The Marketplace page shows the Cockpit at work in VS Code on **Windows, macOS and Linux**: one
+  real window per system, each with a finished turn answered by the real `claude` CLI.
+
+### Changed
+- On **macOS and Linux** the default system-prompt text now describes the machine you are on:
+  your login shell, the project path, the real temp folder, heredocs that work, and on macOS a
+  reminder that the tools are BSD, not GNU. Settings shows and resets to that text. A text you
+  customised is still used exactly as written, and Windows is unchanged.
+
+### Fixed
+- On macOS and Linux the default system prompt no longer tells the agent that the shell has no
+  heredoc, that temp is `$env:TEMP`, or that a Git Bash is installed.
+
 ## [1.0.297] - 2026-12-25
 
 ### Added

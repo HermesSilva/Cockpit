@@ -2,7 +2,7 @@
 // usage: node shots.mjs <workDir> <repo> [stage,stage,...|all]
 // Stages: hub, hero, chat, ask, history, export (export reads the HTML the chat stage saved).
 // Output: <workDir>/out/*.png|*.gif. See README.md in this folder.
-import { launch, sleep } from './cdp.mjs';
+import { launch, sleep, fileUrl } from './cdp.mjs';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -19,11 +19,11 @@ copyFileSync(`${ASSETS}/data.js`, `${here}/data.js`);
 
 const css = readFileSync(`${repo}/dist/webview/main.css`, 'utf8');
 writeFileSync(here + '/index.html', readFileSync(ASSETS + '/page.html', 'utf8')
-  .replace(/ASSETS\//g, `file:///${ASSETS}/`)
+  .replace(/ASSETS\//g, fileUrl(`${ASSETS}/`))
   .replace('<link href="MAINCSS" rel="stylesheet" />', () => `<style>${css}</style>`)
-  .replace('MAINJS', `file:///${repo}/dist/webview/main.js`)
+  .replace('MAINJS', fileUrl(`${repo}/dist/webview/main.js`))
   .replace('ICONURL', `data:image/png;base64,${readFileSync(`${repo}/media/icon.png`).toString('base64')}`));
-const url = (q) => `file:///${here}/index.html?${q}`;
+const url = (q) => fileUrl(`${here}/index.html?${q}`);
 const b = await launch({ profile: here + '/profile' });
 const waitFor = async (expr, ms = 15000) => {
   for (let t = 0; t < ms; t += 80) { if (await b.ev(expr)) return true; await sleep(80); }
@@ -216,7 +216,7 @@ if (want('history')) {
 if (want('export')) {
   await b.viewport(960, 720, 1);
   await b.cdp('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
-  await b.go(`file:///${OUT}/export.html`, 1200);
+  await b.go(fileUrl(`${OUT}/export.html`), 1200);
   const rec = recorder('Exported Timeline');
   await sleep(1200);
   const smooth = async (sel) => {
@@ -243,4 +243,5 @@ if (want('export')) {
 
 console.log('logs', b.logs.slice(0, 8));
 b.close();
-process.exit(0);
+// CI (SHOTS_STRICT=1): an exception or console.error in the webview fails the run.
+process.exit(process.env.SHOTS_STRICT === '1' && b.logs.length ? 1 : 0);

@@ -6,6 +6,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CliProcessManager } from '../src/cli/CliProcessManager';
 import { buildSystemPrompt } from '../src/cli/SystemPromptTemplate';
+
+const WIN = process.platform === 'win32';
 import type { ClaudeEvent } from '../shared/events';
 
 const LIVE = process.env.COCKPIT_E2E === '1';
@@ -46,13 +48,22 @@ function ask(text: string, extraSystemPrompt?: string): Promise<string> {
 
 describe.skipIf(!LIVE)('system prompt extra contra o CLI real', () => {
   it('expande contra esta máquina e chega ao modelo', async () => {
-    const expanded = buildSystemPrompt(defaultTemplate(), 'D:\\Tootega\\Source\\Cockpit')!;
+    // The extension passes the published default along, so macOS/Linux get the POSIX template.
+    const expanded = buildSystemPrompt(
+      defaultTemplate(),
+      WIN ? 'D:\\Tootega\\Source\\Cockpit' : process.cwd(),
+      defaultTemplate(),
+    )!;
     report('--- texto expandido nesta máquina ---');
     report(expanded);
     report('--- placeholders restantes: ' + JSON.stringify(expanded.match(/\$\{\w+\}/g) ?? []));
 
     // Nada de ${...} sobrando e nada citando um shell que a máquina não tem.
     expect(expanded).not.toMatch(/\$\{\w+\}/);
+    if (!WIN) {
+      expect(expanded).not.toMatch(/^\s*\|\s*(Git Bash|WSL|PowerShell)/m);
+      expect(expanded).not.toContain('| $env:TEMP |');
+    }
 
     // Perguntar "qual o shell padrão" NÃO discrimina: sem injeção nenhuma o modelo
     // responde "PowerShell" do mesmo jeito (o CLI já sabe que a máquina é Windows).

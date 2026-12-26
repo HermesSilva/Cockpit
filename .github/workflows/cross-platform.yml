@@ -1,0 +1,157 @@
+# macOS and Ubuntu checks. Windows is the development machine, so it is not in the matrix.
+#
+#   unit         typecheck, Vitest (incl. the POSIX process-group kill), build, .vsix
+#   integration  the extension inside a real VS Code (Extension Development Host)
+#   webview      the real webview bundle in headless Chrome (scripts/screenshots), PNGs as artifact
+#   e2e          the live tests against the real `claude` CLI — only when the
+#                CLAUDE_CODE_OAUTH_TOKEN secret exists (it spends that account's quota)
+name: cross-platform
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Package .vsix (package-vsix.sh)
+        run: ./package-vsix.sh tootega-cockpit-${{ runner.os }}.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix-${{ runner.os }}
+          path: tootega-cockpit-${{ runner.os }}.vsix
+
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/cache@v4
+        with:
+          path: .vscode-test
+          key: vscode-test-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Extension Development Host (macOS)
+        if: runner.os == 'macOS'
+        run: node test/integration/runTest.mjs
+      - name: Extension Development Host (Linux, under Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node test/integration/runTest.mjs
+
+  webview:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            if [ "$RUNNER_OS" = macOS ]; then brew install ffmpeg; else sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          fi
+          ffmpeg -version | head -1
+      - name: Chrome
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            echo "CHROME=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >> "$GITHUB_ENV"
+          else
+            echo "CHROME=$(command -v google-chrome || command -v google-chrome-stable)" >> "$GITHUB_ENV"
+          fi
+      - name: Drive the real webview bundle (all stages, strict)
+        env:
+          SHOTS_STRICT: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          node scripts/screenshots/shots.mjs "$RUNNER_TEMP/shots" . all
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-${{ runner.os }}
+          path: ${{ runner.temp }}/shots/out
+
+  e2e:
+    needs: unit
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - name: No token, no live run
+        if: env.CLAUDE_CODE_OAUTH_TOKEN == ''
+        run: echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; the live tests against the real claude CLI were skipped."
+      - uses: actions/checkout@v4
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+      - uses: actions/setup-node@v4
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        with:
+          node-version: 22
+          cache: npm
+      - if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        run: npm ci
+      - name: Install the Claude Code CLI
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Live tests (spawn, stream-json, skills, system prompt)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        env:
+          COCKPIT_E2E: '1'
+        run: |
+          claude --version
+          npx vitest run test/SystemPromptLive.test.ts test/SkillsLive.test.ts
+      - name: Real VS Code screenshots with the signed-in CLI (macOS)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != '' && runner.os == 'macOS'
+        env:
+          COCKPIT_SCREENSHOT_DIR: ${{ runner.temp }}/vscode-shots
+        run: |
+          npm run build
+          node test/integration/runTest.mjs
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CLAUDE_CODE_OAUTH_TOKEN != '' && runner.os == 'macOS'
+        with:
+          name: vscode-macOS
+          path: ${{ runner.temp }}/vscode-shots

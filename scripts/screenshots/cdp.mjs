@@ -3,9 +3,18 @@ import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Chrome's default location per OS; CHROME overrides it.
+const DEFAULT_CHROME = {
+  win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+}[process.platform] ?? 'google-chrome';
+
+/** file URL for a forward-slash path: `C:/x` -> `file:///C:/x`, `/home/x` -> `file:///home/x`. */
+export const fileUrl = (p) => 'file://' + (p.startsWith('/') ? '' : '/') + p;
+
 export async function launch({ profile, port = 9341, width = 900, height = 900 }) {
   rmSync(profile, { recursive: true, force: true });
-  const proc = spawn(process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', [
+  const proc = spawn(process.env.CHROME || DEFAULT_CHROME, [
     '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     '--no-first-run', '--allow-file-access-from-files', '--hide-scrollbars',
     '--font-render-hinting=none', `--window-size=${width},${height}`, 'about:blank',

@@ -428,7 +428,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private extraSystemPrompt(): string | undefined {
     if (!this.cfg().get<boolean>('systemPrompt.enabled', false)) return undefined;
     const text = this.cfg().get<string>('systemPrompt.text', '');
-    return buildSystemPrompt(text, this.workspaceCwd());
+    const published = this.cfg().inspect<string>('systemPrompt.text')?.defaultValue;
+    return buildSystemPrompt(text, this.workspaceCwd(), published);
   }
 
   /**

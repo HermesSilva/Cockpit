@@ -170,6 +170,15 @@ export function richHighlight(text: string, spell = false): string {
   return out;
 }
 
+/**
+ * The prompt editor's mirror: the draft exactly as typed, no syntax colouring of any kind —
+ * only the spell-checker's marks on misspelled words (when `spell` is on). Auto-detection used
+ * to paint plain English as SQL ("with", "on", "table" as keywords) while the user typed.
+ */
+export function plainWithSpell(text: string, spell = false): string {
+  return text ? emitProse(text, spell, 0) : '';
+}
+
 // Auto-detects: when the snippet "looks like code" (high relevance), it is highlighted; otherwise
 // it is treated as prose (plain + inline `code`). It keeps the text identical.
 function autoOrPlain(s: string, spell: boolean, base: number): string {

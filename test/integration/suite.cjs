@@ -93,7 +93,8 @@ const cases = [
     const groups = vscode.window.tabGroups.all.length;
     assert.equal(await vscode.commands.executeCommand('tootega.sendPrompt', { text: 'hello', title: 'From a test', beside: true }), true);
     assert.ok(await until(() => count() === before + 1), 'no new conversation');
-    assert.ok(webviewTabs('tootega.cockpit.editor').some((t) => t.label === 'From a test'), 'the title was not used');
+    // The tab comes first, and its title a moment later.
+    assert.ok(await until(() => webviewTabs('tootega.cockpit.editor').some((t) => t.label === 'From a test')), 'the title was not used');
     assert.equal(vscode.window.tabGroups.all.length, groups + 1, 'not beside');
     const ask = (context) => vscode.commands.executeCommand('tootega.sendPrompt', { text: 'hello', title: context, context });
     await ask('ctx-a');

@@ -81,10 +81,11 @@ import { CredentialsStore } from '../secrets/CredentialsStore';
 import { buildSystemPrompt } from '../cli/SystemPromptTemplate';
 import type { LimitWindow, HostToWebview, WebviewToHost, TabInfo, UsageBucket, ScopedBucket, VoiceReplacement, ModelMeta, SkillOverride, MentionItem } from '../../shared/protocol';
 import { Session, type SessionHooks } from '../session/Session';
+import { LastChoice, type Choice } from '../session/LastChoice';
 import { BgTerminals } from './BgTerminals';
 import { inspectInstructions, migrateInstructions } from './InstructionMigration';
 import { inspectSkills, skillFixPrompt } from './SkillValidation';
-import { resolveLocale } from '../i18n/host';
+import { resolveLocale, say } from '../i18n/host';
 import { researchCommands } from '../cli/SlashCommandResearch';
 import { getLatestCliVersion, CLAUDE_PKG } from '../cli/CliVersion';
 import { log, dlog } from '../util/logger';
@@ -104,6 +105,7 @@ const USAGE_CACHE_MAX_AGE_MS = 6 * 3600_000; // 6h
 interface SessionPrefs {
   model?: string;
   effort?: string;
+  permission?: string;
 }
 
 // --- Render watchdog ---
@@ -158,6 +160,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private pendingPrompt = new Map<string, string>();
   /** The name another extension gave the conversation of a tab (sendPrompt). */
   private contextOfTab = new Map<string, string>();
+  /** Tabs opened by sendPrompt: what is picked in them is theirs, never the user's last choice. */
+  private requestedTabs = new Set<string>();
+  private readonly lastChoice: LastChoice;
   private tabOrder: string[] = [];
   private activeTab = '';
   // Last session whose panel the user closed (for "reopen closed").
@@ -235,6 +240,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   ) {
     this.globalStorageDir = globalStorageUri?.fsPath;
     this.secrets = secrets;
+    this.lastChoice = new LastChoice(this.memory);
     if (secrets) this.creds = new CredentialsStore(secrets);
     this.defaults = readClaudeDefaults();
     bindEngineState(this.memory, () => this.sessions.get(this.activeTab)?.engine());
@@ -450,6 +456,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const s = new Session(this.hooksFor(id));
     // Pinned from birth: a pick in one tab must never move another one's agent.
     s.engineOverride = defaultEngine();
+    this.applyLastChoice(s);
     this.applyAccountLimits(s);
     this.applySkillOverrides(s);
     this.sessions.set(id, s);
@@ -485,42 +492,51 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     };
   }
 
-  /** Cria um contexto novo (conversa vazia) e abre seu painel. */
-  private openNewTab(engine?: EngineId, column?: vscode.ViewColumn): void {
-    // The new context inherits the values currently chosen in the active tab's dropdowns.
+  /** Starts a tab on what the user picked last for its agent; what was never picked follows the settings. */
+  private applyLastChoice(s: Session): void {
+    const last = this.lastChoice.of(s.engine());
+    s.modelOverride = last.model;
+    s.effortOverride = last.effort;
+    s.permissionOverride = last.permission;
+  }
+
+  /** A conversation another extension asked for, also when it was reopened from the list. */
+  private isRequested(tabId: string): boolean {
+    if (this.requestedTabs.has(tabId) || this.contextOfTab.has(tabId)) return true;
+    const s = this.sessions.get(tabId);
+    const id = s?.sessionId ?? s?.resumeId;
+    return !!id && Object.values(this.promptContexts()).includes(id);
+  }
+
+  /** A pick in the panel: the next conversation starts on it. */
+  private keepChoice(tabId: string, picked: Choice): void {
+    const s = this.sessions.get(tabId);
+    if (s && !this.isRequested(tabId)) this.lastChoice.keep(s.engine(), picked);
+  }
+
+  /**
+   * Creates an empty conversation and opens its panel, on the last choice of the user.
+   * `requested`: another extension opens it, and nothing the user picked may move.
+   */
+  private openNewTab(engine?: EngineId, column?: vscode.ViewColumn, requested = false): void {
     const prevTab = this.activeTab;
     const prev = this.sessions.get(prevTab);
-    // Model and effort only mean something to the agent they were chosen for.
-    const same = !engine || engine === prev?.engine();
-    const inherited = prev
-      ? {
-          engine: engine ?? prev.engine(),
-          model: same ? prev.modelOverride : undefined,
-          effort: same ? prev.effortOverride : undefined,
-          permission: prev.permissionOverride,
-        }
-      : undefined;
+    // The agent of the active tab goes on, unless another extension opened that one.
+    const next = engine ?? (prev && !this.isRequested(prevTab) ? prev.engine() : undefined);
     // If the dropdowns were edited over the active tab, the choice was for the new
     // context: the previous tab is reverted to the baseline (it isn't mutated unduly).
-    if (prev && this.comboBaseline?.tab === prevTab) {
+    if (!requested && prev && this.comboBaseline?.tab === prevTab) {
       prev.modelOverride = this.comboBaseline.model;
       prev.effortOverride = this.comboBaseline.effort;
       prev.permissionOverride = this.comboBaseline.permission;
       this.saveSessionModel(prev);
       this.pendingRestart = false; // the previous tab is back to the original: no pending restart
     }
-    this.comboBaseline = undefined;
+    if (!requested) this.comboBaseline = undefined;
 
     const id = this.createTab();
-    if (inherited) {
-      const s = this.sessions.get(id)!;
-      s.engineOverride = inherited.engine;
-      this.applyAccountLimits(s);
-      s.modelOverride = inherited.model;
-      s.effortOverride = inherited.effort;
-      s.permissionOverride = inherited.permission;
-      this.saveSessionModel(s);
-    }
+    if (requested) this.requestedTabs.add(id);
+    if (next) this.pinEngine(this.sessions.get(id)!, next);
     this.openSessionPanel(id, column);
     this.post({ kind: 'history', items: [] }, id);
     this.reportEngineIfChanged();
@@ -540,6 +556,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
     this.sessions.delete(tabId);
     this.contextOfTab.delete(tabId);
+    this.requestedTabs.delete(tabId);
     this.tabMeta.delete(tabId);
     this.tabOrder = this.tabOrder.filter((x) => x !== tabId);
     if (this.activeTab === tabId) this.activeTab = this.tabOrder[this.tabOrder.length - 1] ?? '';
@@ -1040,7 +1057,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       }
     }
     if (!tab) {
-      this.openNewTab(undefined, column);
+      this.openNewTab(undefined, column, true);
       tab = this.activeTab;
       if (title) this.setTabTitle(tab, title);
     } else {
@@ -1321,7 +1338,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.setTabTitle(this.activeTab, vscode.l10n.t('Fix skills'));
     this.pendingPrompt.set(
       this.activeTab,
-      skillFixPrompt(issues, resolveLocale() === 'pt-BR' ? 'Brazilian Portuguese' : undefined),
+      skillFixPrompt(issues, ({ en: undefined, 'pt-BR': 'Brazilian Portuguese', es: 'Spanish' })[resolveLocale()]),
     );
   }
 
@@ -1897,6 +1914,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     map[id] = {
       model: s.modelOverride,
       effort: s.effortOverride,
+      permission: s.permissionOverride,
     };
     void this.memory.update('sessionModels', map);
   }
@@ -1908,6 +1926,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     if (!o) return;
     if (o.model) s.modelOverride = o.model;
     if (o.effort) s.effortOverride = o.effort;
+    if (o.permission) s.permissionOverride = o.permission;
   }
 
   /**
@@ -2041,14 +2060,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     fileName: string | undefined,
     mode: 'direct' | 'ai' | 'timeline',
   ): Promise<void> {
-    const pt = resolveLocale().startsWith('pt');
     try {
       let content: string;
       if (mode === 'ai') {
         const gen = markdown ? await this.generateDocAI(tabId, markdown) : undefined;
         if (!gen) {
           void vscode.window.showErrorMessage(
-            pt ? 'Falha ao gerar o documento com IA.' : 'Failed to generate the document with AI.',
+            say('Failed to generate the document with AI.', 'Falha ao gerar o documento com IA.', 'No se pudo generar el documento con IA.'),
           );
           return;
         }
@@ -2062,7 +2080,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           // is not something to interrupt the user about — the next turn will try again.
           if (mode !== 'timeline') {
             void vscode.window.showErrorMessage(
-              pt ? 'Falha ao capturar a timeline.' : 'Failed to capture the timeline.',
+              say('Failed to capture the timeline.', 'Falha ao capturar a timeline.', 'No se pudo capturar la cronología.'),
             );
           }
           return;
@@ -2087,7 +2105,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     } catch (e) {
       log(`exportConversation: ${String(e)}`);
       if (mode !== 'timeline') {
-        void vscode.window.showErrorMessage(pt ? 'Falha ao exportar a conversa.' : 'Failed to export the conversation.');
+        void vscode.window.showErrorMessage(say('Failed to export the conversation.', 'Falha ao exportar a conversa.', 'No se pudo exportar la conversación.'));
       }
     }
   }
@@ -2161,12 +2179,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   private docProgressTitle(model: string, effort: string): string {
-    const pt = resolveLocale().startsWith('pt');
-    const m = model && model !== 'default' ? model : pt ? 'padrão' : 'default';
-    const e = effort && effort !== 'default' ? effort : pt ? 'padrão' : 'default';
-    return pt
-      ? `Gerando documento com IA (modelo ${m}, effort ${e})…`
-      : `Generating document with AI (model ${m}, effort ${e})…`;
+    const own = say('default', 'padrão', 'predeterminado');
+    const m = model && model !== 'default' ? model : own;
+    const e = effort && effort !== 'default' ? effort : own;
+    return say(
+      `Generating document with AI (model ${m}, effort ${e})…`,
+      `Gerando documento com IA (modelo ${m}, effort ${e})…`,
+      `Generando el documento con IA (modelo ${m}, esfuerzo ${e})…`,
+    );
   }
 
   /** Loads the machine dictionary (dictation + spell-checker) and sends it to the modal. */
@@ -2735,7 +2755,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Puts a tab on the agent that owns the conversation it is about to open. */
   private pinEngine(s: Session, engine: EngineId): void {
-    s.setEngine(engine);
+    if (s.engine() !== engine) {
+      s.setEngine(engine);
+      this.applyLastChoice(s); // model and effort are the ones of the new agent
+    }
     this.applyAccountLimits(s);
   }
 
@@ -2775,7 +2798,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     }
 
     if (s.engine() === engine) return;
-    rememberEngine(engine);
+    if (!this.isRequested(tabId)) rememberEngine(engine);
     if (s.hasConversation() || s.busy) {
       this.openNewTab(engine);
       this.sendConfig();
@@ -2792,9 +2815,24 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.sendConfig();
   }
 
-  /** The model/effort settings changed: clears overrides and reflects them in the UI dropdowns. */
-  applyDefaultsFromSettings(): void {
-    // The default settings changed: tabs without an override now follow them.
+  /**
+   * A default was written in the settings: a choice too, and the latest. What was picked before for
+   * the same thing is forgotten, and the tabs with no conversation yet follow the setting.
+   */
+  applyDefaultsFromSettings(changed: (key: string) => boolean): void {
+    const forget = (engines: EngineId[], what: keyof Choice) => {
+      for (const e of engines) this.lastChoice.keep(e, { [what]: undefined });
+      for (const s of this.sessions.values()) {
+        if (!s.hasConversation() && engines.includes(s.engine())) s[`${what}Override`] = undefined;
+      }
+    };
+    if (changed('model')) forget(['claude', 'tootega'], 'model');
+    if (changed('effort')) forget(['claude', 'tootega'], 'effort');
+    if (changed('permissionMode')) forget(['claude', 'tootega', ...BRIDGED], 'permission');
+    for (const e of BRIDGED) {
+      if (changed(SPECS[e].modelKey)) forget([e], 'model');
+      if (changed(SPECS[e].effortKey)) forget([e], 'effort');
+    }
     this.active().stop();
     this.sendConfig();
   }
@@ -2993,6 +3031,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       case 'setModel':
         this.snapComboBaseline(srcTab);
         srcSession().setModel(m.model);
+        this.keepChoice(srcTab, { model: m.model });
         this.saveSessionModel(srcSession()); // persiste por contexto
         this.pendingRestart = true;
         this.sendConfig();
@@ -3017,6 +3056,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             removed = true;
           }
         }
+        // A removed model is no choice for the next conversation either.
+        const agent = srcSession().engine();
+        if (this.lastChoice.of(agent).model?.replace(/\[1m\]/i, '').toLowerCase() === key) this.lastChoice.keep(agent, { model: undefined });
         // Se a sessão estava pinada no modelo removido, volta para default (mesmo se não estava no catálogo)
         const cur = srcSession().modelOverride;
         let curCleared = false;
@@ -3036,6 +3078,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       case 'setEffort':
         this.snapComboBaseline(srcTab);
         srcSession().setEffort(m.effort);
+        this.keepChoice(srcTab, { effort: m.effort });
         this.saveSessionModel(srcSession()); // persiste por contexto
         this.pendingRestart = true;
         this.sendConfig();
@@ -3044,6 +3087,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       case 'setPermissionMode':
         this.snapComboBaseline(srcTab);
         srcSession().setPermission(m.mode);
+        this.saveSessionModel(srcSession());
+        this.keepChoice(srcTab, { permission: m.mode });
         this.pendingRestart = true;
         this.sendConfig();
         break;

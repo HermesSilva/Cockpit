@@ -24,6 +24,9 @@
     pt: { title: 'Configurações do Cockpit', sub: 'Todas as configurações do Tootega Cockpit num só lugar.',
       user: 'Usuário', workspace: 'Workspace', browse: 'Procurar…', reset: 'Restaurar padrão',
       saved: 'Salvo', def: 'padrão' },
+    es: { title: 'Configuración del Cockpit', sub: 'Toda la configuración de Tootega Cockpit en un solo lugar.',
+      user: 'Usuario', workspace: 'Área de trabajo', browse: 'Examinar…', reset: 'Restaurar el valor predeterminado',
+      saved: 'Guardado', def: 'predeterminado' },
   };
 
   let state = { lang: 'en', sections: [], fields: [], values: {}, active: null, scope: 'user' };

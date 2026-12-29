@@ -73,7 +73,7 @@ function saveCache(c: Cache): void {
 }
 
 function langName(locale: string): string {
-  return /^pt/i.test(locale) ? 'Brazilian Portuguese (pt-BR)' : 'international English';
+  return /^pt/i.test(locale) ? 'Brazilian Portuguese (pt-BR)' : /^es/i.test(locale) ? 'Spanish' : 'international English';
 }
 
 let inFlight = false;

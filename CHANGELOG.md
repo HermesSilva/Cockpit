@@ -10,6 +10,10 @@ and the project adopts semantic versioning.
 - Command `tootega.sendPrompt` for other extensions: sends a request to the agent, as if
   typed, in a conversation of its own. With a `context`, every request of that name goes to the
   same conversation, also after a restart.
+- Spanish, in the whole interface. Inside the Tootega Cube IDE the Cockpit speaks the language of the IDE.
+- The last model, effort and permission picked in the panel are kept: a new conversation starts on
+  them, also after a restart, and each conversation reopens on its own. A conversation opened by
+  another extension starts on them too, and never changes them.
 
 ## [1.0.298] - 2026-12-25
 

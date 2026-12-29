@@ -410,7 +410,7 @@ function fmtDay(iso: string, locale: string): string {
   const dt = new Date(y, (m ?? 1) - 1, d ?? 1);
   const now = new Date();
   const sameDay = dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth() && dt.getDate() === now.getDate();
-  if (sameDay) return locale.startsWith('pt') ? 'Hoje' : 'Today';
+  if (sameDay) return locale.startsWith('pt') ? 'Hoje' : locale.startsWith('es') ? 'Hoy' : 'Today';
   try {
     return new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short' }).format(dt);
   } catch {
@@ -589,7 +589,7 @@ function expiringSoon(expiresAt?: number): boolean {
 /** Login validity: "expired", "3d", "16d" — an absolute date when it is far away. */
 function relExpiry(expiresAt: number, locale: string): string {
   const ms = expiresAt - Date.now();
-  if (ms <= 0) return locale.startsWith('pt') ? 'expirado' : 'expired';
+  if (ms <= 0) return locale.startsWith('pt') ? 'expirado' : locale.startsWith('es') ? 'caducado' : 'expired';
   const days = Math.floor(ms / 86400_000);
   if (days < 1) return `${Math.max(1, Math.round(ms / 3600_000))}h`;
   if (days <= 30) return `${days}d`;

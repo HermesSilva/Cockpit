@@ -69,6 +69,9 @@ export function activate(context: vscode.ExtensionContext): void {
       provider.newSession();
       vscode.window.setStatusBarMessage(vscode.l10n.t('Started a new session.'), 3000);
     }),
+    // For other extensions, so not in the palette. By command only, never by the URI handler: a
+    // link on a web page must not be able to give the agent work.
+    vscode.commands.registerCommand('tootega.sendPrompt', (request?: unknown) => provider.sendPrompt(request)),
     vscode.commands.registerCommand('tootega.interrupt', () => {
       provider.interrupt();
       vscode.window.setStatusBarMessage(vscode.l10n.t('Agent interrupted.'), 3000);

@@ -6,6 +6,11 @@ and the project adopts semantic versioning.
 
 ## [Unreleased]
 
+### Added
+- Command `tootega.sendPrompt` for other extensions: sends a request to the agent, as if
+  typed, in a conversation of its own. With a `context`, every request of that name goes to the
+  same conversation, also after a restart.
+
 ## [1.0.298] - 2026-12-25
 
 ### Added

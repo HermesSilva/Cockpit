@@ -156,6 +156,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   // A request the host wrote for a tab it has just opened (fixing the skills). It is handed to
   // the tab's own panel when that panel mounts, which sends it as a typed prompt.
   private pendingPrompt = new Map<string, string>();
+  /** The name another extension gave the conversation of a tab (sendPrompt). */
+  private contextOfTab = new Map<string, string>();
   private tabOrder: string[] = [];
   private activeTab = '';
   // Last session whose panel the user closed (for "reopen closed").
@@ -484,7 +486,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Cria um contexto novo (conversa vazia) e abre seu painel. */
-  private openNewTab(engine?: EngineId): void {
+  private openNewTab(engine?: EngineId, column?: vscode.ViewColumn): void {
     // The new context inherits the values currently chosen in the active tab's dropdowns.
     const prevTab = this.activeTab;
     const prev = this.sessions.get(prevTab);
@@ -519,7 +521,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       s.permissionOverride = inherited.permission;
       this.saveSessionModel(s);
     }
-    this.openSessionPanel(id);
+    this.openSessionPanel(id, column);
     this.post({ kind: 'history', items: [] }, id);
     this.reportEngineIfChanged();
   }
@@ -537,6 +539,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       }
     }
     this.sessions.delete(tabId);
+    this.contextOfTab.delete(tabId);
     this.tabMeta.delete(tabId);
     this.tabOrder = this.tabOrder.filter((x) => x !== tabId);
     if (this.activeTab === tabId) this.activeTab = this.tabOrder[this.tabOrder.length - 1] ?? '';
@@ -583,6 +586,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   /** Global side of a session's init: model discovery + default cache. */
   private onSessionInit(model?: string, slashCommands?: string[], tabId?: string): void {
+    if (tabId) this.keepContext(tabId);
     if (tabId && isBridged(this.sessions.get(tabId)?.engine())) {
       this.onBridgedInit(tabId, model);
       return;
@@ -745,7 +749,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** Opens (or focuses) a session's panel. Each context = one WebviewPanel. */
-  private openSessionPanel(tabId: string): void {
+  private openSessionPanel(tabId: string, column = vscode.ViewColumn.Active): void {
     const existing = this.panels.get(tabId);
     if (existing) {
       try {
@@ -760,7 +764,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const panel = vscode.window.createWebviewPanel(
       'tootega.cockpit.editor',
       this.tabMeta.get(tabId)?.title || 'Tootega Cockpit',
-      vscode.ViewColumn.Active,
+      column,
       {
         enableScripts: true,
         retainContextWhenHidden: true,
@@ -1007,6 +1011,80 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   newSession(): void {
     this.openNewTab();
+  }
+
+  /**
+   * A request another extension hands over (`tootega.sendPrompt`), sent as if typed: in sight, and
+   * under the permissions of its tab. Without `context` it opens a conversation of its own; with
+   * one, every request of that name goes to the same conversation, found again after the tab is
+   * closed or the window restarted. The one the user is in is never touched.
+   * False when there is nothing to send, so that the caller can fall back to the clipboard.
+   */
+  sendPrompt(request: unknown): boolean {
+    const r = (typeof request === 'string' ? { text: request } : (request ?? {})) as Record<string, unknown>;
+    const said = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const text = said(r.text);
+    if (!text) return false;
+    const context = said(r.context).slice(0, 200);
+    const title = said(r.title).slice(0, 60);
+    const column = r.beside === true ? vscode.ViewColumn.Beside : undefined;
+
+    let tab = context ? [...this.contextOfTab].find(([id, c]) => c === context && this.sessions.has(id))?.[0] : undefined;
+    const saved = context && !tab ? this.promptContexts()[this.contextKey(context)] : undefined;
+    if (saved) {
+      // The user may have opened it from the list, where nothing says whose it is.
+      tab = [...this.sessions].find(([, s]) => s.sessionId === saved || s.resumeId === saved)?.[0];
+      if (!tab && loadTranscript(this.workspaceCwd(), saved, this.transcriptDir(this.engineOfSession(saved))).length) {
+        tab = this.createTab();
+        this.resumeInTab(tab, saved);
+      }
+    }
+    if (!tab) {
+      this.openNewTab(undefined, column);
+      tab = this.activeTab;
+      if (title) this.setTabTitle(tab, title);
+    } else {
+      const live = this.panels.get(tab);
+      if (live && !this.pendingPrompt.has(tab)) {
+        this.openSessionPanel(tab);
+        this.contextOfTab.set(tab, context);
+        this.trySend(live.webview, { kind: 'submitPrompt', text, tab });
+        return true;
+      }
+      // Its page is not there yet: the request waits for it, after one that already does.
+      const waiting = this.pendingPrompt.get(tab);
+      this.pendingPrompt.set(tab, waiting ? `${waiting}\n\n${text}` : text);
+      this.contextOfTab.set(tab, context);
+      this.openSessionPanel(tab, column);
+      return true;
+    }
+    if (context) this.contextOfTab.set(tab, context);
+    this.pendingPrompt.set(tab, text);
+    return true;
+  }
+
+  private contextKey(context: string): string {
+    return `${this.workspaceCwd()}|${context}`;
+  }
+
+  /** The conversation of each named context, by folder: `sendPrompt` finds it again by this. */
+  private promptContexts(): Record<string, string> {
+    return this.memory.get<Record<string, string>>('promptContexts', {});
+  }
+
+  /** The conversation of a named tab got its id, or another one: noted, with its name in the list. */
+  private keepContext(tabId: string): void {
+    const context = this.contextOfTab.get(tabId);
+    const id = this.sessions.get(tabId)?.sessionId;
+    if (!context || !id) return;
+    const key = this.contextKey(context);
+    const { [key]: before, ...others } = this.promptContexts();
+    if (before === id) return;
+    // The last ones: a context nobody asked for in 200 others is over.
+    void this.memory.update('promptContexts', Object.fromEntries([...Object.entries(others).slice(-199), [key, id]]));
+    const names = this.memory.get<Record<string, string>>('sessionNames', {});
+    const title = this.tabMeta.get(tabId)?.title;
+    if (title && !names[id]) void this.memory.update('sessionNames', { ...names, [id]: title });
   }
 
   private workspaceCwd(): string {
@@ -1457,6 +1535,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
    *  by the user ("New Session") must start empty, not resume the last one. */
   private autoResumeLast(): void {
     if (this.autoResumeDone) return;
+    // A tab opened on a request (sendPrompt) is a conversation of its own: the last one is not put in it.
+    if (this.pendingPrompt.has(this.activeTab)) return;
     this.autoResumeDone = true;
     if (!this.cfg().get<boolean>('autoResumeLastSession', true)) return;
     const s = this.active();

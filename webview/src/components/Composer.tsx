@@ -9,7 +9,7 @@ import {
 import type { Translator } from '../i18n';
 import type { ImageAttachment, SlashCmdMeta, MentionItem, DroppedFile } from '../../../shared/protocol';
 import { send, saveState, readState } from '../vscodeApi';
-import { richHighlight } from '../util/highlight';
+import { plainWithSpell } from '../util/highlight';
 import {
   ensureSpell,
   spellReady,
@@ -103,7 +103,7 @@ export const Composer = memo(function Composer({
   const mentionReq = useRef('');
   const ref = useRef<HTMLTextAreaElement>(null);
   const hadFocus = useRef(false); // the textarea was focused when the window lost focus
-  const hlRef = useRef<HTMLPreElement>(null); // syntax-highlight mirror behind the textarea
+  const hlRef = useRef<HTMLPreElement>(null); // plain-text mirror behind the textarea (height + spell marks)
   const baseH = useRef(0); // default height (rows=2), captured on the first measurement
   // Voice dictation: button state + the text base when it started. The mic capture
   // happens IN THE HOST (the VSCode webview blocks getUserMedia); here we only signal it.
@@ -150,8 +150,9 @@ export const Composer = memo(function Composer({
     if (!el) return;
     const hl = hlRef.current;
     // The trailing \n guarantees the last line (and trailing breaks) have height in the mirror.
-    // spell=true marks wrong words (after the dictionaries load; spellTick).
-    if (hl) hl.innerHTML = `${richHighlight(text, spellCheck && spellReady())}\n`;
+    // Plain text only — no syntax colouring in the editor; spell=true still marks wrong words
+    // (after the dictionaries load; spellTick).
+    if (hl) hl.innerHTML = `${plainWithSpell(text, spellCheck && spellReady())}\n`;
     if (!baseH.current) baseH.current = el.clientHeight; // 2 lines, before any inline height
     const max = baseH.current * 4;
     const natural = hl ? hl.scrollHeight : el.scrollHeight;
@@ -751,7 +752,7 @@ export const Composer = memo(function Composer({
             }
           }}
         >
-          <pre className="composer-highlight hljs" ref={hlRef} aria-hidden="true" />
+          <pre className="composer-highlight" ref={hlRef} aria-hidden="true" />
           {connecting && (
             <div className="voice-connecting" role="status">
               <span className="voice-spinner" aria-hidden="true" />

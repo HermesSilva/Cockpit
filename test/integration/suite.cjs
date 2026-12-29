@@ -81,6 +81,30 @@ const cases = [
     await vscode.commands.executeCommand('tootega.interrupt');
   }],
 
+  ['sendPrompt opens a conversation of its own, and refuses an empty request', async () => {
+    const count = () => webviewTabs('tootega.cockpit.editor').length;
+    // The tab of newSession may still be on its way.
+    await sleep(700);
+    const before = count();
+    for (const nothing of [undefined, '', '  ', {}, { text: 1 }]) {
+      assert.equal(await vscode.commands.executeCommand('tootega.sendPrompt', nothing), false);
+    }
+    assert.equal(count(), before, 'an empty request opened a tab');
+    const groups = vscode.window.tabGroups.all.length;
+    assert.equal(await vscode.commands.executeCommand('tootega.sendPrompt', { text: 'hello', title: 'From a test', beside: true }), true);
+    assert.ok(await until(() => count() === before + 1), 'no new conversation');
+    assert.ok(webviewTabs('tootega.cockpit.editor').some((t) => t.label === 'From a test'), 'the title was not used');
+    assert.equal(vscode.window.tabGroups.all.length, groups + 1, 'not beside');
+    const ask = (context) => vscode.commands.executeCommand('tootega.sendPrompt', { text: 'hello', title: context, context });
+    await ask('ctx-a');
+    await ask('ctx-a');
+    await sleep(500);
+    assert.equal(count(), before + 2, 'one context, one conversation');
+    await ask('ctx-b');
+    assert.ok(await until(() => count() === before + 3), 'another context is another conversation');
+    await vscode.commands.executeCommand('tootega.interrupt');
+  }],
+
   ['the Hub view opens in the activity bar', async () => {
     await vscode.commands.executeCommand('workbench.view.extension.tootega');
     await sleep(500);

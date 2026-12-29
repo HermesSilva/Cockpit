@@ -1197,6 +1197,25 @@ Commands (palette, **Tootega** category):
 | Enable / Disable real usage tracking | `tootega.enableUsageTracking` / `...disableUsageTracking` | — |
 | **Fix accents in PowerShell output** (install / remove the UTF-8 hook, Windows) | `tootega.enableUtf8Fix` / `tootega.disableUtf8Fix` | — |
 
+### Sending a request from another extension
+
+`tootega.sendPrompt` opens a **new** conversation with the agent of the active tab and sends the
+text, under that tab's permissions. It takes a text, or an object, and answers `true` when accepted:
+
+```ts
+const sent = await vscode.commands.executeCommand('tootega.sendPrompt', {
+  text: 'Review the file report.md',
+  title: 'Review',   // optional: the title of the tab
+  beside: true,      // optional: opens beside the current editor
+  context: 'report-1a2b', // optional: requests of the same name share one conversation
+});
+```
+
+With `context`, the conversation is found again by its name, in the same folder, even after its tab
+was closed or VS Code restarted; one that was deleted begins again.
+
+It is not in the palette, and a `vscode://` link cannot reach it.
+
 ### Accented characters in PowerShell output (Windows)
 
 The Cockpit runs the CLI headless (stdio over pipes, **no console attached**). Without a

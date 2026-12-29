@@ -8,6 +8,7 @@ import {
   disableUtf8Fix,
   isEnabled as utf8FixEnabled,
 } from './cli/Utf8HookInstaller';
+import { inTootegaIde, resolveLocale } from './i18n/host';
 import { flushStats } from './stats/StatsStore';
 import { log, setDebugLogging } from './util/logger';
 
@@ -171,9 +172,11 @@ export function activate(context: vscode.ExtensionContext): void {
       );
     }),
     vscode.commands.registerCommand('tootega.toggleLanguage', async () => {
+      if (inTootegaIde()) return void vscode.commands.executeCommand('workbench.action.configureLocale');
       const cfg = vscode.workspace.getConfiguration('tootega');
       const current = cfg.get<string>('language', 'auto');
-      const next = current === 'pt-BR' ? 'en' : 'pt-BR';
+      const order = ['en', 'pt-BR', 'es'];
+      const next = order[(order.indexOf(current === 'auto' ? resolveLocale() : current) + 1) % order.length];
       await cfg.update('language', next, vscode.ConfigurationTarget.Global);
       provider.pushLocale();
     }),
@@ -217,7 +220,7 @@ export function activate(context: vscode.ExtensionContext): void {
         e.affectsConfiguration('tootega.copilotModel') ||
         e.affectsConfiguration('tootega.copilotEffort')
       ) {
-        provider.applyDefaultsFromSettings();
+        provider.applyDefaultsFromSettings((key) => e.affectsConfiguration(`tootega.${key}`));
       }
       // UI-only prefs: re-push the config without restarting the session.
       if (

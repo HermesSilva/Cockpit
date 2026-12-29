@@ -11,7 +11,7 @@
   "cmd.reopenClosed": "Reabrir sessão fechada",
   "cmd.login": "Entrar no Claude (CLI)",
   "cmd.logout": "Sair do Claude (CLI)",
-  "cmd.toggleLanguage": "Alternar idioma (pt-BR / Inglês)",
+  "cmd.toggleLanguage": "Mudar o idioma (inglês / pt-BR / espanhol)",
   "cmd.setApiKey": "Definir API key Anthropic (descoberta de modelos)",
   "cmd.clearApiKey": "Remover API key Anthropic",
   "cmd.enableUsageTracking": "Ativar uso real da conta (statusline)",

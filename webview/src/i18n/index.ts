@@ -1,20 +1,23 @@
 // The webview's i18n layer. Runtime locale switching, interpolation {0}, {1}…
 import { en, type Strings } from './en';
 import { ptBR } from './pt-br';
+import { es } from './es';
 import { agentInfo, fillAgent } from '../util/engines';
 
-export type LocaleId = 'en' | 'pt-BR';
+export type LocaleId = 'en' | 'pt-BR' | 'es';
 
 // Catálogo parcial: chaves novas entram só em `en` e as demais localidades caem
 // no fallback abaixo (`table[key] ?? en[key]`) em vez de travar o typecheck.
 const catalogs: Record<LocaleId, Partial<Strings>> = {
   en,
   'pt-BR': ptBR,
+  es,
 };
 
 export function normalizeLocale(raw: string | undefined): LocaleId {
   if (!raw) return 'en';
-  return raw.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en';
+  const own = raw.toLowerCase().slice(0, 2);
+  return own === 'pt' ? 'pt-BR' : own === 'es' ? 'es' : 'en';
 }
 
 /**

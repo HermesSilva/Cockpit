@@ -10,6 +10,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { inTootegaIde } from '../i18n/host';
 import { platformTemplate } from '../cli/SystemPromptTemplate';
 
 type FieldType = 'boolean' | 'number' | 'string' | 'enum' | 'multiline';
@@ -93,42 +94,51 @@ const SECTIONS: Omit<Section, 'title' | 'subtitle'>[] = [
   },
 ];
 
-// Section titles/subtitles in both languages (these are UI chrome, not setting text).
-const SECTION_TEXT: Record<string, { en: [string, string]; pt: [string, string] }> = {
+type Lang = 'en' | 'pt' | 'es';
+
+// Section titles/subtitles in every language (these are UI chrome, not setting text).
+const SECTION_TEXT: Record<string, Record<Lang, [string, string]>> = {
   session: {
     en: ['Session defaults', 'Defaults applied to every new session.'],
     pt: ['Padrões de sessão', 'Padrões aplicados a cada nova sessão.'],
+    es: ['Valores de la sesión', 'Valores predeterminados de cada sesión nueva.'],
   },
   interface: {
     en: ['Interface', 'Language, display and notifications.'],
     pt: ['Interface', 'Idioma, exibição e notificações.'],
+    es: ['Interfaz', 'Idioma, presentación y notificaciones.'],
   },
   contextGuard: {
     en: ['Context guard', 'Save-and-compact before the context window fills up.'],
     pt: ['Guarda de contexto', 'Salvar e compactar antes de a janela de contexto encher.'],
+    es: ['Guardián del contexto', 'Guardar y compactar antes de que se llene la ventana de contexto.'],
   },
   voice: {
     en: ['Voice & internal AI', 'Dictation and the Cockpit’s own clean model calls.'],
     pt: ['Voz e IA interna', 'Ditado e as chamadas limpas do modelo interno do Cockpit.'],
+    es: ['Voz e IA interna', 'El dictado y las llamadas limpias del modelo interno del Cockpit.'],
   },
   systemPrompt: {
     en: ['System prompt', 'Text injected into the agent’s system prompt.'],
     pt: ['System prompt', 'Texto injetado no system prompt do agente.'],
+    es: ['System prompt', 'Texto inyectado en el system prompt del agente.'],
   },
   advanced: {
     en: ['Advanced', 'CLI paths, the local engine, diagnostics and telemetry.'],
     pt: ['Avançado', 'Caminhos dos CLIs, motor local, diagnóstico e telemetria.'],
+    es: ['Avanzado', 'Rutas de las CLI, motor local, diagnóstico y telemetría.'],
   },
 };
 
-function isPt(): boolean {
-  return (vscode.env.language || 'en').toLowerCase().startsWith('pt');
+function lang(): Lang {
+  const own = (vscode.env.language || 'en').toLowerCase().slice(0, 2);
+  return own === 'pt' || own === 'es' ? own : 'en';
 }
 
 /** Reads package.json + the matching NLS bundle and builds the field catalog. */
 function buildCatalog(extensionPath: string): { sections: Section[]; fields: Field[] } {
   const pkg = JSON.parse(fs.readFileSync(path.join(extensionPath, 'package.json'), 'utf8'));
-  const nlsFile = isPt() ? 'package.nls.pt-br.json' : 'package.nls.json';
+  const nlsFile = { en: 'package.nls.json', pt: 'package.nls.pt-br.json', es: 'package.nls.es.json' }[lang()];
   let nls: Record<string, string> = {};
   try {
     nls = JSON.parse(fs.readFileSync(path.join(extensionPath, nlsFile), 'utf8'));
@@ -153,7 +163,7 @@ function buildCatalog(extensionPath: string): { sections: Section[]; fields: Fie
 
   // Humanise an enum value when the manifest gives no enumDescriptions.
   const humanize = (v: string): string =>
-    v === '' ? (isPt() ? '(automático)' : '(auto)') : v.charAt(0).toUpperCase() + v.slice(1);
+    v === '' ? (lang() === 'en' ? '(auto)' : '(automático)') : v.charAt(0).toUpperCase() + v.slice(1);
 
   const fieldFor = (fullKey: string): Field | undefined => {
     const def = props[fullKey];
@@ -205,11 +215,14 @@ function buildCatalog(extensionPath: string): { sections: Section[]; fields: Fie
   const fields: Field[] = [];
   const assigned = new Set<string>();
   const sections: Section[] = [];
-  const pt = isPt();
 
   for (const s of SECTIONS) {
     const list: string[] = [];
     for (const shortKey of s.keys) {
+      if (shortKey === 'language' && inTootegaIde()) {
+        assigned.add('tootega.language'); // chosen once, for the whole IDE
+        continue;
+      }
       const f = fieldFor('tootega.' + shortKey);
       if (f) {
         fields.push(f);
@@ -218,7 +231,7 @@ function buildCatalog(extensionPath: string): { sections: Section[]; fields: Fie
       }
     }
     if (s.id !== 'advanced' && list.length === 0) continue;
-    const txt = SECTION_TEXT[s.id][pt ? 'pt' : 'en'];
+    const txt = SECTION_TEXT[s.id][lang()];
     sections.push({ id: s.id, icon: s.icon, title: txt[0], subtitle: txt[1], keys: list });
   }
 
@@ -252,7 +265,7 @@ export class SettingsPanel {
     const media = vscode.Uri.joinPath(extensionUri, 'media', 'settings');
     this.panel = vscode.window.createWebviewPanel(
       'tootega.cockpit.settings',
-      isPt() ? 'Cockpit — Configurações' : 'Cockpit — Settings',
+      { en: 'Cockpit — Settings', pt: 'Cockpit — Configurações', es: 'Cockpit — Configuración' }[lang()],
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [media] },
     );
@@ -300,7 +313,7 @@ export class SettingsPanel {
       const { sections, fields } = this.catalog();
       await this.panel.webview.postMessage({
         type: 'init',
-        lang: isPt() ? 'pt' : 'en',
+        lang: lang(),
         sections,
         fields,
         values: this.values(),
@@ -350,7 +363,7 @@ export class SettingsPanel {
     const nonce = makeNonce();
     const uri = (name: string) => w.asWebviewUri(vscode.Uri.joinPath(media, name));
     return `<!DOCTYPE html>
-<html lang="${isPt() ? 'pt-BR' : 'en'}">
+<html lang="${lang() === 'pt' ? 'pt-BR' : lang()}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy"

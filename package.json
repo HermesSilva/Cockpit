@@ -3,7 +3,7 @@
   "displayName": "Tootega Cockpit for Claude Code",
   "description": "%ext.description%",
   "icon": "media/icon.png",
-  "version": "1.0.302",
+  "version": "1.0.305",
   "publisher": "HermesSilva",
   "license": "MIT",
   "author": {
@@ -243,7 +243,8 @@
           "enum": [
             "auto",
             "pt-BR",
-            "en"
+            "en",
+            "es"
           ],
           "default": "auto",
           "description": "%cfg.language%"

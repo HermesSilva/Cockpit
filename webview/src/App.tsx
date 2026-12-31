@@ -20,6 +20,7 @@ import type {
 } from '../../shared/protocol';
 import { send } from './vscodeApi';
 import { createTranslator } from './i18n';
+import { TranslatorContext } from './i18n/context';
 import { agentInfo } from './util/engines';
 import { CliMissing } from './components/CliMissing';
 import { Timeline, seedTaskTimings } from './components/Timeline';
@@ -549,6 +550,7 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
   }
 
   return (
+    <TranslatorContext.Provider value={t}>
     <ImageViewerContext.Provider value={setViewerSrc}>
     <div className="app">
       <SelectionCopy t={t} />
@@ -801,5 +803,6 @@ export function App({ view, sessionId }: { view: 'chat' | 'hub'; sessionId: stri
     </div>
       {viewerSrc && <ImageViewer t={t} src={viewerSrc} onClose={() => setViewerSrc(null)} />}
     </ImageViewerContext.Provider>
+    </TranslatorContext.Provider>
   );
 }

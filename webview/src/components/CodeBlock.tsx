@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
+import { TranslatorContext } from '../i18n/context';
 import { highlightCode } from '../util/highlight';
 
 interface Props {
@@ -12,6 +13,7 @@ export function CodeBlock({ code, language, lineNumbers }: Props) {
     () => highlightCode(code, language),
     [code, language],
   );
+  const t = useContext(TranslatorContext);
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
@@ -21,7 +23,7 @@ export function CodeBlock({ code, language, lineNumbers }: Props) {
   };
   return (
     <pre className="md-code">
-      <button type="button" className="code-copy" onClick={copy} title="Copy">
+      <button type="button" className="code-copy" onClick={copy} title={t('common.copy')} aria-label={t('common.copy')}>
         {copied ? '✓' : '⧉'}
       </button>
       {detected && <span className="code-lang">{detected}</span>}
